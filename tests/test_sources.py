@@ -11,7 +11,7 @@ from sources._cards import CardSite, listing_id_from_url, scrape_cards
 
 def test_registry_is_complete():
     load_all()
-    assert len(REGISTRY) == 113
+    assert len(REGISTRY) == 123
     for s in REGISTRY.values():
         assert s.country in COUNTRY_NAMES or s.country == "EU", s
         assert s.description, f"{s.name} needs a docstring"
@@ -26,7 +26,10 @@ def test_registry_is_complete():
     assert {s.name for s in sources_for(["PT"])} == {"eleiloes", "leilosoc", "citius", "financas", "bidleiloeira",
                                                      "bcp", "bpi", "cgd", "santander", "whitestar",
                                                      "centroleiloes", "imobancos",
-                                                     "imovirtual", "custojusto", "casasapo"}
+                                                     "imovirtual", "custojusto", "casasapo",
+                                                     "solventium", "vamgo", "vleiloes", "domuslegis",
+                                                     "exclusivagora", "leiloeiradolena", "viaserumos",
+                                                     "onefix", "leiloport", "maximovalor"}
     assert {s.name for s in sources_for(["BE"])} == {"era", "immovlan", "immoweb"}
     assert "notaires" in {s.name for s in sources_for(["FR"])}
     assert {s.name for s in sources_for(["LU"])} == {"athome", "wortimmo"}

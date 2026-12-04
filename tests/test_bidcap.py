@@ -137,7 +137,7 @@ def test_require_exact_blocks_a_town_level_listing():
 
 
 def test_compare_and_record_keep_the_difference(client, db, add):
-    raw = {"processo": "1/10.0TBXXX", "tribunal": "Juízo", "modalidade": "Carta fechada",
+    raw = {"processo": "1/26.0TBXXX", "tribunal": "Juízo", "modalidade": "Carta fechada",
            "agente_email": "ae@solic.pt"}
     add("citius", "b1", title="Moradia em bom estado", description="Habitação em bom estado",
         # Not Porto: €800/m² there is so far under its price that it scores 0 and leaves the list.

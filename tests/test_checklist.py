@@ -21,7 +21,7 @@ def client(db, monkeypatch):
 
 
 def _citius(add, external_id="c1", **fields):
-    raw = {"processo": "165/10.3TBMRA, Juízo", "tribunal": "Juízo de Moura",
+    raw = {"processo": "165/26.3TBMRA, Juízo", "tribunal": "Juízo de Moura",
            "modalidade": "Venda mediante propostas em carta fechada", "agente_email": "ae@solic.pt"}
     add("citius", external_id, title="Moradia", price=30000, area_m2=120, raw_json=json.dumps(raw), **fields)
     return f"citius:{external_id}"

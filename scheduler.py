@@ -289,10 +289,12 @@ def run_weekly_report():
 def run_closing_watch():
     """The last bids of the e-leilões sales ending now (outcomes.py)."""
     import outcomes
+    import unsold
     from db import connect
     db = connect()
     try:
         outcomes.watch_closing(db)
+        unsold.recheck(db)          # the last bids it missed, a few at a time
     finally:
         db.close()
 

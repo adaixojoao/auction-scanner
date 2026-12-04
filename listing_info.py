@@ -305,6 +305,11 @@ def related(db, item: dict) -> list[dict]:
         was = f" at €{er['price']:,.0f}" if er.get("price") else ""
         out.append({"label": f"Earlier round, ended {er['ended']}{was} without a sale",
                     "url": safe_url(row["url"]) if row else None, "id": er["id"]})
+    if item.get("source") == "eleiloes":
+        import unsold
+        over = unsold.failed(db).get(item.get("id"))
+        if over:
+            out.append({"label": unsold.sentence(over), "url": safe_url(item.get("url")), "id": item["id"]})
     cat = catastro_url(item)
     if cat:
         out.append({"label": "Land registry (Catastro)", "url": cat})

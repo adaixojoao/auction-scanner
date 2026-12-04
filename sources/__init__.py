@@ -62,7 +62,7 @@ class SourceUnavailable(RuntimeError):
 
 REGISTRY: dict[str, Source] = {}
 
-_MODULES = ("pt", "es", "fr", "it", "nl", "hr", "de", "gr", "be", "ro", "pl", "cy", "bg", "sk", "lv", "lt", "eu",
+_MODULES = ("pt", "pt_sellers", "es", "fr", "it", "nl", "hr", "de", "gr", "be", "ro", "pl", "cy", "bg", "sk", "lv", "lt", "eu",
             "at", "lu", "ie", "ee", "fi", "gb")
 _loaded = False
 
@@ -73,6 +73,8 @@ _loaded = False
 # stay registered and run by name once an account is in Settings → Accounts.
 DEFAULT_SOURCES = frozenset({
     "citius", "eleiloes", "financas", "leilosoc", "bidleiloeira",  # PT
+    "solventium", "vamgo", "vleiloes", "domuslegis", "exclusivagora",  # PT insolvency sellers (pt_sellers.py)
+    "leiloeiradolena", "viaserumos", "onefix", "leiloport", "maximovalor",
     "bcp", "bpi", "cgd", "santander", "whitestar",                 # PT banks
     "centroleiloes", "imobancos",                                  # PT banks
     "imovirtual", "custojusto", "casasapo",                        # PT portals
