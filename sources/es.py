@@ -1678,6 +1678,17 @@ TGSS = "https://w6.seg-social.es/subastas/"
 TGSS_APP = TGSS + "SubaSeControladorInter"
 TGSS_TYPES = [("EMB_TIPOBIEN", "0101"), ("EMB_TIPOBIEN", "0102")]   # rural and urban property
 TGSS_MAX_PAGES = 40
+# The Tesorería approves any sealed or spoken bid above 60 % of the "tipo de
+# enajenación". Lower bids, down to 25 % for property, win only if they cover
+# the debt or the provincial director approves them, so 60 % is the floor a
+# bidder can count on (the rules on the site's "Información" page, 2026-12-05).
+TGSS_FLOOR = 0.60
+TGSS_LOWEST = 0.25
+
+
+def tgss_floor(price: float | None) -> float | None:
+    """The lowest bid that wins without a discretionary approval."""
+    return round(price * TGSS_FLOOR, 2) if price else None
 
 
 def _euros(text: str) -> float | None:
@@ -1799,6 +1810,10 @@ def parse_tgss(row: dict, detail: dict) -> dict | None:
                                          f"Tasación {row['valuation']:,.2f} €" if row.get("valuation") else None,
                                          f"Cargas {row['charges']:,.2f} € (a cargo del comprador)"
                                          if row.get("charges") else None,
+                                         f"Pujas desde el {TGSS_FLOOR:.0%} del tipo "
+                                         f"({tgss_floor(row['price']):,.2f} €) se aprueban; desde el "
+                                         f"{TGSS_LOWEST:.0%} ({row['price'] * TGSS_LOWEST:,.2f} €) solo si cubren "
+                                         "la deuda o lo aprueba el director provincial",
                                          "Subasta de la Seguridad Social") if x)
     description = re.sub(r"\s{2,}", " ", _TGSS_OWNER.sub(" ", description)).strip()
     raw = {"charges_eur": row["charges"]} if row.get("charges") else {}
@@ -1809,7 +1824,7 @@ def parse_tgss(row: dict, detail: dict) -> dict | None:
         # a description that opens with a home says "vivienda".
         description=description, tipo="terreno" if rural else "vivienda" if _TGSS_HOME.match(description)
         else "inmueble",
-        area_m2=_tgss_area(description), price=row["price"], min_price=row["price"],
+        area_m2=_tgss_area(description), price=row["price"], min_price=tgss_floor(row["price"]),
         concelho=town, date_end=parse_date_dmy(row.get("date")),
         url=f"{TGSS_APP}?opcion=13&EMB_ID={row['id']}&opcion2=1&tipoOperacion=1",
         raw_json=json.dumps(raw) if raw else None,
@@ -1872,7 +1887,7 @@ def scrape_tgss(db, max_price: float = 50000, **_):
         resp.raise_for_status()
         rows = tgss_rows(resp.text)
         for row in rows:
-            if not row.get("price") or row["price"] + row["charges"] > max_price:
+            if not row.get("price") or tgss_floor(row["price"]) + row["charges"] > max_price:
                 continue
             detail = session.get(TGSS_APP, params={"opcion": "13", "EMB_ID": row["id"], "opcion2": "1",
                                                    "tipoOperacion": "1"})

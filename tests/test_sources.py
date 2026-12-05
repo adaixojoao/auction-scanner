@@ -1285,7 +1285,17 @@ def test_tgss_reads_the_table_adds_charges_and_drops_the_owner():
     assert listing["id"].startswith("tgss:901-") and listing["tipo"] == "terreno"
     assert listing["area_m2"] == 12089.0 and listing["concelho"] == "Vega De Pas"
     assert "12345678Z" not in listing["description"] and "NOMBRE" not in listing["description"]
-    assert price_to_pay(listing) == 18863.24          # the debts stay with the land
+    # A bid of 60 % of the tipo wins without a discretionary approval; the debts stay with the land.
+    assert listing["price"] == 16863.24 and listing["min_price"] == 10117.94
+    assert price_to_pay(listing) == 12117.94
+    assert "Pujas desde el 60% del tipo (10,117.94 €)" in listing["description"]
+    assert "desde el 25% (4,215.81 €)" in listing["description"]
+
+
+def test_the_tgss_floor_is_sixty_percent_of_the_tipo():
+    from sources.es import tgss_floor
+    assert tgss_floor(50000.0) == 30000.0
+    assert tgss_floor(None) is None and tgss_floor(0) is None
 
 
 def test_a_tgss_urban_finca_is_a_home_only_when_it_says_so():
