@@ -152,14 +152,14 @@ def _scan(countries, label, source_names=None):
 
 def run_pt_scrape():
     LOG.info("=== PT scan starting ===")
-    _scan(["PT"], "Portugal (scheduled)")
+    return _scan(["PT"], "Portugal (scheduled)")
 
 
 def run_eu_scrape():
     """Every country except Portugal (PT has its own, more frequent job)."""
     LOG.info("=== EU scan starting ===")
     from common import COUNTRY_NAMES
-    _scan([c for c in COUNTRY_NAMES if c != "PT"], "other countries (scheduled)")
+    return _scan([c for c in COUNTRY_NAMES if c != "PT"], "other countries (scheduled)")
 
 
 # A source whose last read stopped early (refused, time limit) is read again
@@ -421,8 +421,38 @@ def _start_scan_jobs(jobs: list[str]) -> list[str]:
         return list(jobs)
 
 
+def on_battery() -> bool:
+    """Is this a Windows laptop running on its battery? False when it cannot tell."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("ac", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("percent", ctypes.c_ubyte),
+                    ("saver", ctypes.c_ubyte), ("left", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+
+    status = Status()
+    return bool(ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status))) and status.ac == 0
+
+
+_waiting_for_mains = False
+
+
+def _scans_wait() -> bool:
+    """A scan takes hours and a flat battery throws it away: the timetable's
+    scans stay due until the PC is plugged in. One you start yourself runs."""
+    global _waiting_for_mains
+    waiting = on_battery()
+    if waiting and not _waiting_for_mains:
+        LOG.info("On battery: scheduled scans wait until the PC is plugged in")
+    _waiting_for_mains = waiting
+    return waiting
+
+
 def scan_due(now: datetime | None = None) -> bool:
     """Will the next tick start a scan? (The app asks before scoring at start.)"""
+    if on_battery():
+        return False
     from config import load_config
     from db import connect
     db = connect()
@@ -475,7 +505,7 @@ def tick(dry_run: bool = False, telegram: bool = True, block_scans: bool = True)
                         ran.append(job)
             finally:
                 _release_lock()
-    if not scans:
+    if not scans or _scans_wait():
         return ran
     if block_scans:
         for job in scans:

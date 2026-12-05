@@ -1,6 +1,7 @@
 from contextlib import nullcontext
 
 import pytest
+import requests
 
 import pipeline
 
@@ -16,7 +17,7 @@ def prepare_fake_scan(db, monkeypatch, successful_rescore=True):
     monkeypatch.setattr(pipeline, "scan_lock", nullcontext)
     monkeypatch.setattr(pipeline, "_below_other_programs", nullcontext)
     monkeypatch.setattr(pipeline, "configure_http", lambda *a: None)
-    monkeypatch.setattr(pipeline, "make_session", lambda *a, **k: object())
+    monkeypatch.setattr(pipeline, "make_session", lambda *a, **k: requests.Session())
     monkeypatch.setattr("sources.load_all", lambda: {})
     monkeypatch.setattr("sources.sources_for", lambda *a, **k: [])
     monkeypatch.setattr("db.mark_duplicates", spy("duplicates", 0))

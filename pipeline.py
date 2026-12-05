@@ -307,14 +307,45 @@ def _plots_for_site_check(db, cfg: dict) -> list[dict]:
     return forest + rest
 
 
+DEAD_AFTER = 2
+
+
+def skip_dead_hosts(session, after: int = DEAD_AFTER):
+    """Stop asking a server that did not accept a connection `after` times running:
+    with the retries each try costs minutes, for every listing (the EEA's map
+    servers, 2026-11-29). Its lookups fail at once and are asked again next scan."""
+    import requests
+    from urllib.parse import urlsplit
+    send, missed = session.request, {}
+
+    def request(method, url, **kwargs):
+        host = urlsplit(url).hostname
+        if missed.get(host, 0) >= after:
+            raise requests.ConnectionError(f"{host} is not answering; not asked again this scan")
+        try:
+            resp = send(method, url, **kwargs)
+        except requests.ConnectTimeout:
+            missed[host] = missed.get(host, 0) + 1
+            if missed[host] == after:
+                LOG.warning(f"{host} is not answering: not asked again this scan")
+            raise
+        missed.pop(host, None)
+        return resp
+
+    session.request = request
+    return session
+
+
 def rescore(db, cfg: dict) -> bool:
     """Refresh every goal; False means normal publication must be suppressed."""
     try:
         from db import load_listings
         from scoring import MODES
         for mode in MODES:
+            # Only the saved scores are wanted. Slim: 62,000 listings in full did not fit a
+            # 6 GB PC, which then swapped for up to an hour between goals (2026-11-29).
             load_listings(db, filters=cfg.get("filters"), include_hidden=True,
-                          mode=mode, refresh=True)
+                          mode=mode, refresh=True, slim_hidden=True)
     except Exception:
         LOG.exception("Rescoring after the scan failed; normal publication suppressed")
         return False
@@ -420,7 +451,7 @@ def run_scan(countries=None, source_names=None, *, cfg: dict | None = None,
                             both = both_rows(db, cfg)
                             import surroundings              # noise, quakes, amenities, zoning, sold prices
                             _set_state(db, current="map: surroundings")
-                            surroundings.check_pending(db, session, both_first(db, cfg, best, both=both))
+                            surroundings.check_pending(db, skip_dead_hosts(make_session()), both_first(db, cfg, best, both=both))
                             import climate                   # heat by 2090, water, fire, flood: local files
                             _set_state(db, current="map: climate")
                             climate.assess_pending(db, best, geo.town_index(db), seaside_first=True)
