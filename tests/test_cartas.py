@@ -19,7 +19,7 @@ def test_letter_body_has_accents():
 
 
 def test_generate_cartas_uses_visible_listings_only(db, add, tmp_path, monkeypatch):
-    raw = {"processo": "165/10.3TBMRA, Juízo", "tribunal": "Juízo de Moura",
+    raw = {"processo": "165/26.3TBMRA, Juízo", "tribunal": "Juízo de Moura",
            "modalidade": "Venda mediante propostas em carta fechada"}
     add("citius", "a", title="Moradia sita em Moura", price=30000, area_m2=120, concelho="Moura",
         raw_json=json.dumps(raw))
@@ -31,7 +31,7 @@ def test_generate_cartas_uses_visible_listings_only(db, add, tmp_path, monkeypat
                         lambda procs: checked.update(procs) or {p: "Em venda" for p in procs})
 
     out = cartas.generate_cartas(db, None, None, PROPONENTE, str(tmp_path / "cartas"), max_price=100000)
-    assert list(checked) == ["165/10.3TBMRA"]          # the expired one never got checked
+    assert list(checked) == ["165/26.3TBMRA"]          # the expired one never got checked
     assert len(out) == 1 and out[0]["valor"] == "4.000,00"
     assert os.path.exists(out[0]["filepath"])
 

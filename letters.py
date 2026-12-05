@@ -41,7 +41,10 @@ DE_COURT_SOURCES = {"zvg", "zvg_de"}
 IT_COURT_SOURCES = {"italy", "pvp_giustizia", "gobidreal", "astalegale"}
 NL_NOTARY_SOURCES = {"netherlands", "veilingnotaris", "vastgoedveiling", "veilingbiljet"}
 HR_SOURCES = {"croatia", "fina"}
-ONLINE_SOURCES = {"eleiloes", "financas", "leilosoc", "centroleiloes", "bidleiloeira",
+# Auction houses that sell for insolvency administrators and enforcement agents (sources/pt_sellers.py).
+PT_SELLER_SOURCES = {"solventium", "vamgo", "vleiloes", "domuslegis", "exclusivagora", "leiloeiradolena",
+                     "viaserumos", "onefix", "leiloport", "maximovalor"}
+ONLINE_SOURCES = {"eleiloes", "financas", "leilosoc", "centroleiloes", "bidleiloeira", *PT_SELLER_SOURCES,
                   "spain", "aeat", "subastasactivas", "biddit", "justiz_auktion", "greece",
                   "cliveemson", *NL_NOTARY_SOURCES, *HR_SOURCES}
 
@@ -147,6 +150,10 @@ def stated_sale_kind(raw: dict) -> str:
     kind = pt_sale_kind(raw.get("modalidade"))
     if kind == "unknown":
         kind = nl_sale_kind(raw.get("veilingwijze"))
+    if kind == "unknown" and "modalidade" not in raw:
+        # e-leilões states it as a number: 1 for its LO… sales, 2 for NP… ones
+        # (all 1,537 stored in Dec 2026 agree with their reference).
+        kind = {1: "leilao_eletronico", 2: "negociacao"}.get(raw.get("modalidadeId"), "unknown")
     return kind
 
 
@@ -253,6 +260,16 @@ def guidance(item: dict) -> str:
     if src == "financas":
         return "Tax-authority sale: offers are submitted electronically on Portal das Finanças."
     if src in ("leilosoc", "centroleiloes", "bidleiloeira"):
+        return "Auction house: bids are placed on its website. Log your bid here to track it."
+    if src in PT_SELLER_SOURCES:
+        kind = stated_sale_kind(_raw(item))
+        if kind == "negociacao":
+            return ("Private negotiation run by an auction house: you send it a written offer, usually on its own "
+                    "form. One under the minimum can be refused; ask whether it would be put to the insolvency "
+                    "administrator or the creditors. Log your offer here to track it.")
+        if kind == "carta_fechada":
+            return ("Sealed bids run by an auction house: read its conditions for the form, the place, the cutoff "
+                    "and any cheque to enclose. Log your offer here to track it.")
         return "Auction house: bids are placed on its website. Log your bid here to track it."
     if src in PT_BANK_SOURCES or src in ES_SERVICER_SOURCES:
         return ("Bank-owned property: this is a negotiation, not an auction. Send an offer to the "

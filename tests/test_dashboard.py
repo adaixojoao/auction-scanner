@@ -117,7 +117,7 @@ def test_shortlist_and_dismiss(client, add):
 
 
 def test_offer_flow_review_letter_pdf_sent_won(client, db, add, monkeypatch):
-    raw = {"processo": "165/10.3TBMRA, Juízo", "tribunal": "Juízo de Moura",
+    raw = {"processo": "165/26.3TBMRA, Juízo", "tribunal": "Juízo de Moura",
            "modalidade": "Venda mediante propostas em carta fechada", "agente_email": "ae@solic.pt"}
     add("citius", "p1", title="Moradia sita em Moura", price=30000, area_m2=120, concelho="Moura",
         raw_json=json.dumps(raw))
@@ -138,7 +138,7 @@ def test_offer_flow_review_letter_pdf_sent_won(client, db, add, monkeypatch):
     monkeypatch.setattr("letters._unicode_fonts", lambda: None)   # no font download in tests
     pdf = client.get("/api/offers/letter.pdf?id=citius:p1&bid=4.000,00")
     assert pdf.status_code == 200 and pdf.data.startswith(b"%PDF")
-    assert "carta_165-10.3TBMRA.pdf" in pdf.headers["Content-Disposition"]
+    assert "carta_165-26.3TBMRA.pdf" in pdf.headers["Content-Disposition"]
 
     sent = client.post("/api/offers/sent", json={"id": "citius:p1", "bid": "4.000,00",
                                                  "checklist_override": "certidão seen at the court"}).get_json()
@@ -310,12 +310,12 @@ def test_sent_letters_are_kept_as_sent(client, add, monkeypatch):
 def test_letters_logged_before_they_were_stored_are_rebuilt(client, db, add, monkeypatch):
     monkeypatch.setattr("letters._unicode_fonts", lambda: None)
     add("citius", "p9", title="Moradia", price=30000,
-        raw_json=json.dumps({"processo": "1/20.0T", "modalidade": "carta fechada"}))
-    log_id = client.post("/api/carta-log", json={"listing_id": "citius:p9", "processo": "1/20.0T",
+        raw_json=json.dumps({"processo": "1/26.0T", "modalidade": "carta fechada"}))
+    log_id = client.post("/api/carta-log", json={"listing_id": "citius:p9", "processo": "1/26.0T",
                                                  "bid_amount": 26000}).get_json()["id"]
     assert client.get("/api/offers").get_json()["sent"][0]["offer"]["letter_text"] == ""
     pdf = client.get(f"/api/offers/log/{log_id}.pdf")
-    assert pdf.status_code == 200 and "carta_1-20.0T.pdf" in pdf.headers["Content-Disposition"]
+    assert pdf.status_code == 200 and "carta_1-26.0T.pdf" in pdf.headers["Content-Disposition"]
     assert client.get("/api/offers/log/999.pdf").status_code == 404
 
 
@@ -559,7 +559,7 @@ def test_foreign_origins_are_refused(db, monkeypatch):
 
 def test_carta_log_legacy_api(client):
     assert client.post("/api/carta-log", json={}).status_code == 400
-    r = client.post("/api/carta-log", json={"listing_id": "citius:1", "processo": "1/20.0T",
+    r = client.post("/api/carta-log", json={"listing_id": "citius:1", "processo": "1/26.0T",
                                              "country": "PT", "bid_amount": "2500"})
     assert r.get_json()["ok"]
     assert client.get("/api/carta-log").get_json()[0]["bid_amount"] == 2500
@@ -584,7 +584,7 @@ def test_offers_to_review_follow_the_owners_filters(client, add):
     for n, price in enumerate((5000, 8000, 12000, 40000)):
         add("citius", f"c{n}", title="Moradia com 100 m2", price=price, area_m2=100,
             description="Venda mediante proposta em carta fechada",
-            raw_json=_json.dumps({"processo": f"{n}/20.0T8XXX", "modalidade": "Venda mediante proposta em carta fechada"}))
+            raw_json=_json.dumps({"processo": f"{n}/26.0T8XXX", "modalidade": "Venda mediante proposta em carta fechada"}))
     client.post("/api/listings/status", json={"id": "citius:c3", "status": "shortlisted"})
     review = client.get("/api/offers").get_json()["review"]
     ids = [c["id"] for c in review]

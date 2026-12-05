@@ -1976,6 +1976,35 @@ def filter_reason(item: dict, filters: dict | None, mode: str = "home") -> str |
     return None
 
 
+# A Citius notice stays "Em venda" until somebody closes it: of 432 read in
+# Nov 2026, 392 had no sale date and most belonged to cases from before 2015.
+CITIUS_UNDATED_YEARS = 6
+_CASE_NUMBER = re.compile(r'"processo"\s*:\s*"\s*(\d+/(\d{2})\.\w+)')
+
+
+def citius_abandoned(item: dict, now: datetime, written_to=frozenset()) -> str | None:
+    """Why a Citius notice is taken for a forgotten one, or None: no sale date
+    (or a placeholder years ahead) in a case over CITIUS_UNDATED_YEARS old.
+    One you wrote about (`written_to`: listing IDs and case numbers) never is."""
+    if item.get("source") != "citius" or item.get("id") in written_to:
+        return None
+    # Joined to its e-leilões sale (link_court_sales): that copy is hidden as the duplicate.
+    if (item.get("url") or "").startswith("https://e-leiloes.pt/"):
+        return None
+    end = parse_dt(item.get("date_end"))
+    if end is not None and end.year <= now.year + 3:
+        return None
+    m = _CASE_NUMBER.search(item.get("raw_json") or "")
+    if not m or m.group(1).upper() in written_to:
+        return None
+    year = 2000 + int(m.group(2))
+    if year > now.year:
+        year -= 100
+    if now.year - year <= CITIUS_UNDATED_YEARS:
+        return None
+    return f"undated: no sale date and the case is from {year}"
+
+
 def minimum_bar(item: dict, mode: str) -> float:
     """The score a minimum is applied to.
 
@@ -2089,7 +2118,7 @@ def hidden_category(reason: str | None) -> str | None:
     if not reason:
         return None
     for prefix, label in (("dismissed", "dismissed"), ("expired", "expired"), ("duplicate", "duplicate"),
-                          ("gone", "gone"), ("stale", "stale"), ("score", "low score"), ("cash", "over cash")):
+                          ("gone", "gone"), ("stale", "stale"), ("undated", "undated"), ("score", "low score"), ("cash", "over cash")):
         if reason.startswith(prefix):
             return label
     return "filtered"
@@ -2099,7 +2128,7 @@ def hidden_category(reason: str | None) -> str | None:
 # membership on the category, never a substring test on the reason text: a
 # cash or keyword exclusion ("cash …", "keyword '…'") is as final as a dismissal.
 RESEARCH_HARD_HIDDEN = frozenset({"dismissed", "expired", "duplicate", "gone", "stale",
-                                  "over cash", "filtered"})
+                                  "undated", "over cash", "filtered"})
 # The only hidden categories an extreme-discount lead may bypass for research.
 RESEARCH_SOFT_HIDDEN = frozenset({"low score"})
 
@@ -3021,6 +3050,9 @@ def _load_listings(db: sqlite3.Connection, *, filters: dict | None = None,
     statuses = listing_statuses(db)
     why_dismissed = dismiss_reasons(db)
     offers = latest_offers(db)
+    # Any letter, not only an offer: a notice you asked the court about stays in view.
+    written_to = {str(v).split(",")[0].strip().upper() if "/" in str(v) else v
+                  for r in db.execute("SELECT DISTINCT listing_id, processo FROM carta_log") for v in r if v}
     # first prices; rounds (all listings: they span sites and dates); where each
     # municipality's town is; what ended sales closed at. Shared, rebuilt when their tables change.
     first_price, cases, towns, closes, land_market, floor_market = _shared_lookups(db, now)
@@ -3117,7 +3149,7 @@ def _load_listings(db: sqlite3.Connection, *, filters: dict | None = None,
             elif off_list:
                 reason = f"stale: gone from {item['source']} since {seen:%Y-%m-%d}"
             elif item["status"] != "shortlisted":
-                reason = filter_reason(item, filters, mode)
+                reason = citius_abandoned(item, now, written_to) or filter_reason(item, filters, mode)
             # Unconfirmed only after a failed read of this source, later than
             # the listing was last shown. Not being on this week's timetable
             # is not a failure.

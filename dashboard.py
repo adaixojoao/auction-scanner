@@ -560,7 +560,9 @@ def _matches(it: dict, country, source, tipo, max_price, search) -> bool:
 # not a method known to be different. Never inferred from the source.
 SALE_METHODS = (("carta_fechada", "Sealed bids"), ("negociacao", "Private negotiation"),
                 ("leilao_eletronico", "Online auction"), ("leilao_presencial", "In-person auction"),
-                ("unknown", "Unknown"))
+                ("unknown", "Unknown"),
+                # Not a method: e-leilões sales that are over without reaching their minimum (unsold.py).
+                ("unsold", "Ended under the minimum"))
 _LIST_KINDS = ("", "home", "urban_plot", "rural_plot", "other")
 _LIST_STATUSES = ("", "shortlisted", "dismissed")
 _LIST_CLIMATES = ("", "excellent", "good", "caution", "poor", "unknown")
@@ -758,7 +760,7 @@ def _view_matched(rows: list, f: dict, mode: str, show_hidden: bool) -> list:
     matched = [it for it in rows
                if _matches(it, f["country"], f["source"], f["tipo"], max_price, f["search"])
                # long-ended sales are not counted among the open view's hidden ones
-               and (show_hidden or not it.get("date_end") or it["date_end"][:10] >= yesterday)
+               and (show_hidden or it.get("unsold") or not it.get("date_end") or it["date_end"][:10] >= yesterday)
                and (not f["properties_only"] or it["category"] == "imoveis")
                and (not f["forced_only"] or _forced_sale(it))
                and (not status or it["status"] == status)
@@ -794,7 +796,11 @@ def api_listings():
     db = get_db()
     try:
         try:
-            candidate_rows = all_listings(mode)
+            if f["sale_method"] == "unsold":
+                import unsold
+                candidate_rows = unsold.rows(db, mode, _config().get("filters"), now=_now())
+            else:
+                candidate_rows = all_listings(mode)
         except ListPolicyChanged as exc:
             response = jsonify({"error": str(exc), "code": "list_policy_changed", "retryable": True})
             response.headers["Retry-After"] = "1"
@@ -1568,7 +1574,8 @@ def _modalidade(item: dict, raw: dict) -> str:
 
 def _sale_label(item: dict, raw: dict) -> str:
     """How this sale works, in two or three words, for the Offers list."""
-    from letters import ES_SERVICER_SOURCES, PT_BANK_SOURCES, PT_COURT_SOURCES, channel
+    from letters import (ES_SERVICER_SOURCES, PT_BANK_SOURCES, PT_COURT_SOURCES, PT_SELLER_SOURCES, channel,
+                         stated_sale_kind)
     src, ch = item.get("source"), channel(item)
     if ch == "lawyer":
         return "Court hearing (lawyer)"
@@ -1577,6 +1584,9 @@ def _sale_label(item: dict, raw: dict) -> str:
     if ch == "formal":
         return "Court sale (formal offer)"
     if ch == "online":
+        if src in PT_SELLER_SOURCES:
+            return {"negociacao": "Private negotiation", "carta_fechada": "Sealed bid",
+                    "leilao_presencial": "In-person auction"}.get(stated_sale_kind(raw), "Online auction")
         return "Online auction"
     if src in PT_BANK_SOURCES or src in ES_SERVICER_SOURCES:
         return "Bank sale"
