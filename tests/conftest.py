@@ -49,6 +49,14 @@ def no_climate_data(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def plugged_in(monkeypatch):
+    """Scheduled scans wait on battery (scheduler.on_battery): the laptop's charge must not change test results."""
+    import scheduler
+    monkeypatch.setattr(scheduler, "on_battery", lambda: False)
+    monkeypatch.setattr(scheduler, "_waiting_for_mains", False)
+
+
+@pytest.fixture(autouse=True)
 def every_goal_kept():
     """The app keeps only the goals it has open (db.keep_scores_for): each test starts with all."""
     import db
