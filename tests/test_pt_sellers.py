@@ -189,6 +189,16 @@ def test_maximovalor(db, fake_http):
     assert home["concelho"] == "Lousada" and home["date_end"] == f"{SOON:%Y-%m-%d}T16:00:00"
 
 
+def test_the_opening_value_is_the_price_only_when_nothing_else_is_given():
+    lot = {"id": "1", "url": "https://example.pt/1", "title": "Prédio urbano", "opening": 25000.0}
+    row = ps.lot_listing("leiloeiradolena", lot)
+    assert (row["price"], row["min_price"]) == (25000, 25000)
+    row = ps.lot_listing("leiloeiradolena", {**lot, "minimum": 30000.0})
+    assert (row["price"], row["min_price"]) == (30000, 30000)
+    row = ps.lot_listing("onefix", {**lot, "opening": 17000.0, "base": 41000.0, "minimum": 35000.0})
+    assert (row["price"], row["min_price"]) == (41000, 35000)
+
+
 def test_property_abroad_is_left_out():
     lot = {"id": "1", "url": "https://example.pt/1", "title": "TERRENO URBANO | SÃO PAULO (BRASIL)", "concelho": "Santo Tirso"}
     assert ps.lot_listing("maximovalor", lot) is None

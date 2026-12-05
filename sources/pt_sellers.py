@@ -185,7 +185,8 @@ def lot_listing(source: str, lot: dict) -> dict | None:
     if end is not None and end <= utcnow():
         return None
     # A site sometimes has the two values the wrong way round (Leiloport).
-    values = [v for v in (lot.get("base"), lot.get("minimum")) if v]
+    # With neither, the opening value is the only figure the seller gives (Leiloeira do Lena).
+    values = [v for v in (lot.get("base"), lot.get("minimum")) if v] or [v for v in (lot.get("opening"),) if v]
     base, minimum = (max(values), min(values)) if values else (None, None)
     processo = lot.get("processo") or find_processo(f"{title} {text}")
     place = _place(lot, title, text)
