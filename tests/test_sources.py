@@ -1453,8 +1453,26 @@ def test_solvia_reads_its_search_api():
     row = parse_solvia(item)
     assert row["id"] == "solvia:192413-155113" and row["price"] == 22000 and row["concelho"] == "Foz"
     assert "inmueble ocupado" in row["description"] and "Para reformar" in row["description"]
-    assert row["url"] == "https://www.solvia.es/es/propiedades/comprar/vivienda-192413-155113"
+    # Solvia's page wants <promocion.id>-<idVivienda>, the API id reversed;
+    # "vivienda-192413-155113" opened "Producto no encontrado" (2026-12-09).
+    assert row["url"] == "https://www.solvia.es/es/propiedades/comprar/casa-planta-baja-foz-155113-192413"
     assert parse_solvia({**item, "categoriaTipoVivienda": {"nombre": "Garajes"}}) is None
+
+
+def test_solvia_url_matches_the_live_detail_page():
+    """229395-188870-O opened at piso-fuengirola-188870-229395 on 2026-12-09;
+    the id stays solvia:<idVivienda>-<promocion> so no listing is duplicated."""
+    from sources.es import parse_solvia
+    item = {"id": "229395-188870-O", "idVivienda": 229395, "promocion": {"id": 188870, "titulo": "Piso Fuengirola"},
+            "precio": 58212.0, "mostrarPrecio": True, "categoriaTipoVivienda": {"nombre": "Viviendas"},
+            "tipoVivienda": {"nombre": "Piso"}, "poblacion": {"nombre": "Fuengirola"},
+            "provincia": {"nombre": "Málaga"}, "direccion": "PERDICES"}
+    row = parse_solvia(item)
+    assert row["id"] == "solvia:229395-188870"
+    assert row["url"] == "https://www.solvia.es/es/propiedades/comprar/piso-fuengirola-188870-229395"
+    land = parse_solvia({"id": "7-8-O", "precio": 5000.0, "mostrarPrecio": True,
+                         "categoriaTipoVivienda": {"nombre": "Suelos"}})
+    assert land["url"] == "https://www.solvia.es/es/propiedades/comprar/terreno-8-7"
 
 
 def test_solvia_flags_mark_occupied_and_reserved_homes():
