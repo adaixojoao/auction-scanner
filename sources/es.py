@@ -2230,11 +2230,18 @@ def parse_solvia(item: dict) -> dict | None:
         raw["solvia_flag"] = "sin posesión" if item.get("sinPosesion") else "situación especial"
     ref = str(item["id"]).rsplit("-", 1)[0]           # "192413-155113-O" → "192413-155113"
     images = item.get("listaImagenesInmueble_vPC") or []
+    # The detail page is /propiedades/comprar/<slug>-<promocion.id>-<idVivienda>:
+    # the API's id in the other order. The slug is free text (any slug opens the
+    # page; the reversed order opens "Producto no encontrado", checked 2026-12-09).
+    viv, _, promo = ref.partition("-")
+    promo = str((item.get("promocion") or {}).get("id") or promo)
+    viv = str(item.get("idVivienda") or viv)
+    slug = _slug(f"{sub} {town or ''}") or kind
     return make_listing(
         "solvia", ref, "ES", title=f"{sub or kind.title()} en {town}" if town else (item.get("tituloFicha") or sub),
         description=" · ".join(n for n in notes if n), tipo=kind, area_m2=item.get("m2") or item.get("totalM2"),
         price=float(item["precio"]), min_price=float(item["precio"]), district=province, concelho=town,
-        url=f"{SOLVIA}/es/propiedades/comprar/{kind}-{ref}", image_url=images[0] if images else None,
+        url=f"{SOLVIA}/es/propiedades/comprar/{slug}-{promo}-{viv}", image_url=images[0] if images else None,
         raw_json=raw,                   # {} when clean: a flag Solvia lifts is lifted here too
     )
 
