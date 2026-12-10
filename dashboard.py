@@ -36,7 +36,8 @@ import geo
 from common import COUNTRY_NAMES, FLAGS, LOG, make_session, mode_max_price, price_to_pay, safe_url
 from locks import lock_holder
 from db import (DISMISS_REASONS, attention_reason, connect, hidden_category, keep_scores_for, load_best,
-                 load_listings, minimum_bar, set_listing_status, source_health, unchecked_over_cap)
+                 load_listings, minimum_bar, pursued_ids, set_listing_status, source_health,
+                 unchecked_over_cap)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -775,6 +776,17 @@ def _view_matched(rows: list, f: dict, mode: str, show_hidden: bool) -> list:
     return matched
 
 
+def _set_aside_pursued(db, rows: list) -> list:
+    """A listing you are already pursuing (a letter sent and still open, or
+    won) is hidden from the goal tabs as "pursuing": the lists show only what
+    is still to decide (owner's rule, 2026-12-10). Offers still lists it, and
+    a status filter (e.g. shortlisted) still finds it."""
+    pursued = pursued_ids(db)
+    return [{**it, "hidden_reason": "pursuing: a letter is open"}
+            if it["id"] in pursued and not it.get("hidden_reason") else it
+            for it in rows]
+
+
 @app.route("/api/listings")
 def api_listings():
     args = request.args
@@ -806,6 +818,8 @@ def api_listings():
             response.headers["Retry-After"] = "1"
             response.headers["Cache-Control"] = "no-store"
             return response, 503
+        if not f["status"]:
+            candidate_rows = _set_aside_pursued(db, candidate_rows)
         matched = _view_matched(candidate_rows, f, mode, show_hidden)
         # Research selection runs before the request's score cutoff: an
         # extreme-discount lead under min_score still reaches investigation.

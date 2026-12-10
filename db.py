@@ -1692,6 +1692,21 @@ def awaiting_reply(db: sqlite3.Connection, *, days: int = FOLLOW_UP_DAYS,
         "AND sent_date IS NOT NULL AND sent_date <= ? ORDER BY sent_date, id", (cutoff,))]
 
 
+# A letter still open (or a sale won) means the listing is being pursued.
+PURSUING_OUTCOMES = ("pending", "answered", "won")
+
+
+def pursued_ids(db: sqlite3.Connection) -> set[str]:
+    """Listings being pursued: a letter was sent and its outcome is in
+    PURSUING_OUTCOMES. The Listings tabs leave these to Offers (owner's rule,
+    2026-12-10: the lists show only what is still to decide). A shortlist star
+    alone does not count: the card stays while you prepare the letter."""
+    marks = ",".join("?" * len(PURSUING_OUTCOMES))
+    return {r[0] for r in db.execute(
+        f"SELECT DISTINCT listing_id FROM carta_log WHERE listing_id IS NOT NULL AND outcome IN ({marks})",
+        PURSUING_OUTCOMES)}
+
+
 def latest_offers(db: sqlite3.Connection) -> dict[str, dict]:
     """Most recent offer (not information request) per listing, from carta_log."""
     out = {}
@@ -2117,7 +2132,7 @@ def hidden_category(reason: str | None) -> str | None:
     """Group a hidden_reason into dismissed / expired / duplicate / stale / filtered / low score."""
     if not reason:
         return None
-    for prefix, label in (("dismissed", "dismissed"), ("expired", "expired"), ("duplicate", "duplicate"),
+    for prefix, label in (("dismissed", "dismissed"), ("pursuing", "pursuing"), ("expired", "expired"), ("duplicate", "duplicate"),
                           ("gone", "gone"), ("stale", "stale"), ("undated", "undated"), ("score", "low score"), ("cash", "over cash")):
         if reason.startswith(prefix):
             return label
@@ -2127,7 +2142,7 @@ def hidden_category(reason: str | None) -> str | None:
 # hidden_category() labels that research selection never overrides. Exact
 # membership on the category, never a substring test on the reason text: a
 # cash or keyword exclusion ("cash …", "keyword '…'") is as final as a dismissal.
-RESEARCH_HARD_HIDDEN = frozenset({"dismissed", "expired", "duplicate", "gone", "stale",
+RESEARCH_HARD_HIDDEN = frozenset({"dismissed", "pursuing", "expired", "duplicate", "gone", "stale",
                                   "undated", "over cash", "filtered"})
 # The only hidden categories an extreme-discount lead may bypass for research.
 RESEARCH_SOFT_HIDDEN = frozenset({"low score"})
