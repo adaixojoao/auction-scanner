@@ -209,6 +209,7 @@ function renderDetail() {
     ${AS.climateHtml(c.climate)}
     ${AS.bidCapHtml(c.bid_cap, {done, compare: bidCompare(c, d.bid || d.online)})}
     <div class="notice info">${AS.esc(c.guidance)}</div>
+    ${AS.contactChannelHtml(c.contact_channel)}
     <div style="margin-top:12px"><button class="btn" id="ai-btn" onclick="analyze()">AI check</button><div id="ai"></div></div>
   </details>
 
