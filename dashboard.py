@@ -951,6 +951,7 @@ def api_listing_detail():
         "project": _forest_project(it),
         "location": {**geo.location_confidence(it), "history": history, "country": it.get("country") or "PT"},
         "how_to_find": listing_info.how_to_find(it),
+        "contact_channel": _contact_channel(it),
         "official": listing_info.official_records(it),
         "street_view": listing_info.street_view(it, (_config().get("maps") or {}).get("google_key", "")),
         "outline": listing_info.outline_panel(it),
@@ -1596,6 +1597,12 @@ def _sale_label(item: dict, raw: dict) -> str:
     return "Offer by letter"
 
 
+def _contact_channel(item: dict) -> dict | None:
+    """Where to see and bid on the sale and where questions go (letters.contact_channel)."""
+    from letters import contact_channel
+    return contact_channel(item)
+
+
 def _contact(item: dict, raw: dict) -> dict:
     """Who handles the sale, when the detail page said: agente de execução (PT),
     the court or agency (ES), the seller's lawyer (FR)."""
@@ -1690,6 +1697,7 @@ def _offer_view(it: dict, key: str, offer: dict | None = None, checks: dict | No
         "channel": channel(it),
         "bid_card": bid_card(it),     # where the bid is made outside the app, to log it here
         "guidance": guidance(it),
+        "contact_channel": _contact_channel(it),
         "letter_types": types,
         "categoria": classify_property(it.get("title") or "", it.get("description") or "", area) or "IMOVEL",
         "kind": it.get("kind"),
@@ -2328,6 +2336,9 @@ def _calendar_event(it: dict):
     raw = _raw(it)
     contact = _contact(it, raw)
     notes = [guidance(it)]
+    ch = _contact_channel(it)
+    if ch:
+        notes.append(ch["questions"])
     if contact:
         notes.append(f"{contact['role']}: " + " · ".join(v for v in (contact["name"], contact["phone"],
                                                                        contact["email"]) if v))

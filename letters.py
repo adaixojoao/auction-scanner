@@ -248,6 +248,56 @@ def _citius_guidance(item: dict) -> str:
     return text + " This guidance does not confirm that the sale is active or that the property is safe to buy."
 
 
+EBALCAO = "e-balcão (Portal das Finanças)"
+
+
+def _financas_question(item: dict) -> str:
+    """A question for the tax office, to paste into e-balcão (Portuguese)."""
+    raw = _raw(item)
+    numero = raw.get("numero") or str(item.get("external_id") or "")
+    where = ", ".join(p for p in (item.get("concelho"), item.get("district")) if p)
+    what = " ".join(str(item.get("title") or "").split())[:200]
+    return (f"Venda n.º {numero}" + (f" – {what}" if what else "") + (f" ({where})" if where else "") + ".\n"
+            "Tenho interesse em apresentar proposta nesta venda e agradecia que me informassem:\n"
+            "1. Se o imóvel se encontra ocupado e, em caso afirmativo, por quem e a que título;\n"
+            "2. Se é possível visitar o imóvel e qual o contacto do fiel depositário;\n"
+            "3. Se existem ónus, encargos ou dívidas (IMI, condomínio) que não caduquem com a venda;\n"
+            "4. Se alguma entidade (por exemplo, a Câmara Municipal) tem direito de preferência.")
+
+
+def contact_channel(item: dict) -> dict | None:
+    """Where to see and bid on a Portuguese sale, and where questions go.
+
+    Tax-office sales (Finanças): seen and bid on Portal das Finanças (Vendas);
+    questions through e-balcão, never by e-mail to the tax office.
+    Court electronic auctions: e-leiloes.pt; questions to the agente de execução.
+    Court sealed bids (carta fechada): notice on Citius; the offer is made as the
+    notice says; questions to the agente de execução, or the court.
+    None where no rule is set (other countries and sellers)."""
+    if (item.get("country") or "PT") != "PT":
+        return None
+    src = item.get("source") or ""
+    if src == "financas":
+        return {"kind": "financas", "email_ok": False, "ask": EBALCAO,
+                "bid": "See the sale and bid on Portal das Finanças (Vendas), signed in with your own NIF.",
+                "questions": f"Questions go through {EBALCAO}, not by e-mail to the tax office "
+                             "(serviço de finanças).",
+                "question_text": _financas_question(item)}
+    electronic = src == "eleiloes" or (src in PT_COURT_SOURCES
+                                       and _item_sale_kind(item, _raw(item)) == "leilao_eletronico")
+    if electronic:
+        return {"kind": "eleiloes", "email_ok": True, "ask": "agente de execução",
+                "bid": "See the sale and bid on e-leiloes.pt (Cartão de Cidadão or Chave Móvel Digital).",
+                "questions": "Questions go to the agente de execução."}
+    if src in PT_COURT_SOURCES:
+        return {"kind": "carta_fechada" if _item_sale_kind(item, _raw(item)) == "carta_fechada" else "court",
+                "email_ok": True, "ask": "agente de execução (or the court)",
+                "bid": "The sale notice is on Citius: make the offer exactly as the notice says (form, place, "
+                       "deadline and deposit).",
+                "questions": "Questions go to the agente de execução; if there is none or no answer, to the court."}
+    return None
+
+
 def guidance(item: dict) -> str:
     """One paragraph for the Offers page: how this kind of sale is actually bid on."""
     src, country = item.get("source") or "", item.get("country") or "PT"
@@ -255,10 +305,11 @@ def guidance(item: dict) -> str:
         return _citius_guidance(item)
     if src == "eleiloes":
         return ("Online auction on e-leiloes.pt: bids are placed on the site (Cartão de Cidadão or Chave "
-                "Móvel Digital). Log your bid here to track it; a letter to the court can only ask for "
-                "information.")
+                "Móvel Digital). Log your bid here to track it. Questions go to the agente de execução; "
+                "a letter can only ask for information.")
     if src == "financas":
-        return "Tax-authority sale: offers are submitted electronically on Portal das Finanças."
+        return ("Tax-authority sale: see it and bid on Portal das Finanças (Vendas), signed in with your own "
+                "NIF. Ask questions through e-balcão on Portal das Finanças, not by e-mail to the tax office.")
     if src in ("leilosoc", "centroleiloes", "bidleiloeira"):
         return "Auction house: bids are placed on its website. Log your bid here to track it."
     if src in PT_SELLER_SOURCES:
@@ -959,7 +1010,7 @@ LETTER_TYPES: list[LetterType] = [
     LetterType("pt_banco", "PT", "Purchase offer to the bank", True,
                _is("PT", PT_BANK_SOURCES), _pt_bank,
                suggest=_pct_suggest(75), presets=lambda i: _percent_presets(i.get("price"))),
-    LetterType("pt_info", "PT", "Information request to the court", False,
+    LetterType("pt_info", "PT", "Information request to the agente de execução (or the court)", False,
                _is("PT", PT_COURT_SOURCES | {"eleiloes"}), _pt_info),
     LetterType("es_oferta", "ES", "Purchase offer to the servicer (oferta de compra)", True,
                _is("ES", ES_SERVICER_SOURCES), _es_servicer,

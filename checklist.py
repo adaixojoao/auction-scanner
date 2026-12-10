@@ -99,6 +99,20 @@ TEMPLATES: dict[str, tuple[str, list[Item]]] = {
         _i("tax_record", "condition", "Checked the tax record (caderneta predial)"),
         _i("visit", "condition", "Visited the property, or seen recent photos"),
     ]),
+    "pt_financas": _route("Portugal: tax-office sale (Finanças)", [
+        _i("registry", "title", "Checked the land registry (certidão permanente, conservatória)", True),
+        _i("charges", "title", "Know which charges and debts are not cancelled by the sale (ask on e-balcão)",
+           True),
+        _i("occupancy", "occupancy", "Occupancy known (ask on e-balcão: vacant, tenants, or the owner still "
+                                     "living there)"),
+        _i("account", "terms", "Can sign in to Portal das Finanças (Vendas) with your own NIF to bid"),
+        _i("questions", "terms", "Questions asked through e-balcão on Portal das Finanças, not by e-mail to "
+                                 "the tax office"),
+        _i("terms", "terms", "Closing date, how the price is paid and any right of first refusal known"),
+        _i("tax_record", "condition", "Checked the tax record (caderneta predial)"),
+        _i("visit", "condition", "Visited the property (ask on e-balcão who holds the keys), or seen recent "
+                                 "photos"),
+    ]),
     "pt_bank": _route("Portugal: bank-owned (negotiation)", [
         _i("registry", "title", "Checked the land registry (certidão permanente, conservatória)", True),
         _i("charges", "title", "Seller confirms in writing that it is sold free of charges", True),
@@ -181,6 +195,7 @@ def route_of(item: dict) -> str:
                          IT_COURT_SOURCES, NL_NOTARY_SOURCES, PT_BANK_SOURCES, PT_COURT_SOURCES)
     src = item.get("source") or ""
     for sources, route in ((PT_COURT_SOURCES, "pt_court"), ({"eleiloes"}, "pt_eleiloes"),
+                           ({"financas"}, "pt_financas"),
                            (PT_BANK_SOURCES, "pt_bank"), (ES_COURT_SOURCES, "es_boe"),
                            (ES_SERVICER_SOURCES, "es_bank"), (FR_COURT_SOURCES, "fr_court"),
                            (DE_COURT_SOURCES, "de_zvg"), (IT_COURT_SOURCES, "it_court"),

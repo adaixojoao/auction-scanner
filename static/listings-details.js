@@ -568,7 +568,7 @@ function detailsHtml(d) {
       <b>How to find this sale on ${AS.esc(d.how_to_find.site)}</b> <span class="small muted">${AS.esc(d.how_to_find.why)}</span>
       <ol>${d.how_to_find.steps.map(s => `<li>${AS.esc(s.text)}
         ${s.copy ? ` <code>${AS.esc(s.copy)}</code> <button class="btn btn-sm" data-copy="${AS.esc(s.copy)}" onclick="copyText(this.dataset.copy)">Copy</button>` : ""}
-        ${s.url ? ` ${AS.link(s.url, "Open Citius ↗")}` : ""}</li>`).join("")}</ol></div>` : "";
+        ${s.url ? ` ${AS.link(s.url, `Open ${d.how_to_find.site} ↗`)}` : ""}</li>`).join("")}</ol></div>` : "";
   const sv = d.street_view;
   const streetView = sv ? `<div class="guide street">
       <b>Where it is</b> <span class="small muted">(${AS.esc(sv.precision)})</span>
@@ -616,7 +616,8 @@ function detailsHtml(d) {
       `${ownerConditionHtml(d)}${costsHtml(d.costs)}${AS.bidCapHtml(d.bid_cap)}`)}
     ${detailsSection("location", "Location and climate",
       `${locationHtml(d)}${streetView}${outlineHtml(d.outline)}${AS.climateHtml(d.climate)}`)}
-    ${detailsSection("records", "Official records and sale procedure", `${guide}${official}`)}
+    ${detailsSection("records", "Official records and sale procedure",
+      `${AS.contactChannelHtml(d.contact_channel)}${guide}${official}`)}
     ${detailsSection("research", "Research and stewardship",
       `${research}${projectHtml(d)}${stewardshipHtml(d)}${pastResults}${sameCase}`)}
     ${detailsSection("notes", "Notes and history", `${contactLogHtml(d)}${statusHistoryHtml(d)}${noteHtml(d)}`)}

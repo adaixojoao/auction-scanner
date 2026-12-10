@@ -45,6 +45,18 @@ const AS = (() => {
     return `<div class="climate">${head}${body}
       <p class="small faint">A planning risk indicator from public climate maps, not a survey, an insurance assessment or due diligence.</p></div>`;
   }
+  // Where to see and bid on a Portuguese sale, and where questions go (letters.contact_channel),
+  // same on Listings and Offers. A tax-office sale has a question to paste into e-balcão.
+  function contactChannelHtml(ch) {
+    if (!ch) return "";
+    const q = ch.question_text ? `<details class="small"><summary>Question to paste into e-balcão</summary>
+      <textarea class="letter" readonly rows="7">${esc(ch.question_text)}</textarea>
+      <button type="button" class="btn btn-sm" data-copy="${esc(ch.question_text)}"
+        onclick="navigator.clipboard.writeText(this.dataset.copy).then(() => AS.toast('Question copied'))">Copy</button>
+      </details>` : "";
+    return `<div class="guide contact-channel"><b>Contact channel</b>
+      <ul class="small"><li>${esc(ch.bid)}</li><li><b>${esc(ch.questions)}</b></li></ul>${q}</div>`;
+  }
   // The Maximum bid waterfall (bidcap.calculate_bid_cap), same on Listings and Offers.
   function bidCapHtml(b, opts) {
     if (!b) return "";
@@ -401,5 +413,5 @@ const AS = (() => {
     announceUpdate();
   });
 
-  return {esc, money, scoreBadge, wishesHtml, climateBadge, climateHtml, bidCapHtml, flag, link, ago, toast, announce, api, latestRead, startScan, stopScan, pollScan, dismiss, initGoalTabs};
+  return {esc, money, scoreBadge, wishesHtml, climateBadge, climateHtml, bidCapHtml, contactChannelHtml, flag, link, ago, toast, announce, api, latestRead, startScan, stopScan, pollScan, dismiss, initGoalTabs};
 })();
