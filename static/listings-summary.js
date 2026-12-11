@@ -219,7 +219,11 @@ function listingBadgesHtml(it) {
 }
 function listingSignalsHtml(it) {
   return AS.climateBadge(it.climate_grade)
-    + (it.price_drop_pct ? `<span class="badge b-drop">↓${Math.round(it.price_drop_pct)}%</span>` : "");
+    + (it.price_drop_pct ? `<span class="badge b-drop">↓${Math.round(it.price_drop_pct)}%</span>` : "")
+    + ((it.price_check || []).length
+      ? `<span class="badge b-short" title="${AS.esc(it.price_check.join("; "))}">Verify price</span>` : "")
+    + (it.old_case
+      ? `<span class="badge b-short" title="The court case is from ${Number(it.old_case)}: confirm the sale is still on before anything else">Old case ${Number(it.old_case)}</span>` : "");
 }
 
 function thumbnailHtml(src, title) {

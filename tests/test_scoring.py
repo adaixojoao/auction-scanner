@@ -639,8 +639,11 @@ def test_what_is_not_the_goal_stays_under_the_default_minimum_score():
     small_rural, _ = score(item(title="Prédio rústico - pinhal", price=1500, area_m2=2500, **court))
     ruin, _ = score(item(title="Casa em ruínas", price=4000, area_m2=80, **court))
     assert shop <= 35 and small_rural <= 35 and ruin <= 40
-    good, _ = score(item(title="Moradia em bom estado", concelho="Guarda", price=15000, area_m2=90, **court))
+    good, _ = score(item(title="Moradia em bom estado", concelho="Guarda", price=30000, area_m2=90, **court))
     assert good >= 90
+    # Too cheap to believe: no sealed-bid bonus until the price is checked (owner, 2026-12-11).
+    doubtful, _ = score(item(title="Moradia em bom estado", concelho="Guarda", price=4000, area_m2=90, **court))
+    assert doubtful < good
 
 
 def test_the_ai_check_is_told_the_same_goal():
@@ -678,8 +681,8 @@ def test_off_western_continental_europe_costs_a_flat_ten():
 def test_listings_that_all_reach_100_are_still_ordered():
     from scoring import score_detail
     court = dict(source="citius", description="venda por propostas em carta fechada")
-    better = item(title="Moradia", concelho="Guarda", price=4000, area_m2=90, **court)
-    good = item(title="Moradia", concelho="Guarda", price=25000, area_m2=90, **court)
+    better = item(title="Moradia em bom estado", concelho="Guarda", price=30000, area_m2=90, **court)
+    good = item(title="Moradia em bom estado", concelho="Guarda", price=40000, area_m2=90, **court)
     assert 100 > score(better)[0] > score(good)[0] >= 85       # the top is squeezed, not clamped
     assert score_detail(better)[0] > score_detail(good)[0] > 100
 

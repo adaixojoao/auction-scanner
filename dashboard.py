@@ -1583,7 +1583,7 @@ def _sale_label(item: dict, raw: dict) -> str:
     if ch == "hearing":
         return "Court hearing (in person)"
     if ch == "formal":
-        return "Court sale (formal offer)"
+        return "Town hall (sealed offer)" if src == "camaras" else "Court sale (formal offer)"
     if ch == "online":
         if src in PT_SELLER_SOURCES:
             return {"negociacao": "Private negotiation", "carta_fechada": "Sealed bid",
@@ -2345,7 +2345,7 @@ def _calendar_event(it: dict):
     if raw.get("visite") or raw.get("visitable"):
         notes.append(f"Visits: {raw.get('visite') or raw.get('visitable')}")
     notes.append(f"Listing: {it.get('url') or it['id']}")
-    return event(it, what=WHAT[channel(it)], description="\n\n".join(notes),
+    return event(it, what=WHAT["letter" if it.get("source") == "camaras" else channel(it)], description="\n\n".join(notes),
                  location=raw.get("tribunal") or place_of(it))
 
 

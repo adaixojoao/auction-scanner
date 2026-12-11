@@ -1978,14 +1978,34 @@ def filter_reason(item: dict, filters: dict | None, mode: str = "home") -> str |
 
 # A Citius notice stays "Em venda" until somebody closes it: of 432 read in
 # Nov 2026, 392 had no sale date and most belonged to cases from before 2015.
+# The owner rang about one from 2003 (Dec 2026): a case from before
+# CITIUS_FIRST_YEAR is over unless its notice gives a real date still to come.
 CITIUS_UNDATED_YEARS = 6
+CITIUS_FIRST_YEAR = 2023
 _CASE_NUMBER = re.compile(r'"processo"\s*:\s*"\s*(\d+/(\d{2})\.\w+)')
+
+
+def _citius_case(item: dict, now: datetime) -> tuple[str, int] | None:
+    """(case number, the year it was opened) of a Citius notice."""
+    m = _CASE_NUMBER.search(item.get("raw_json") or "") if item.get("source") == "citius" else None
+    if not m:
+        return None
+    year = 2000 + int(m.group(2))
+    return m.group(1).upper(), year - 100 if year > now.year else year
+
+
+def old_case_year(item: dict, now: datetime) -> int | None:
+    """The year of a Citius case old enough to confirm by phone before anything
+    else, even when its notice gives a sale date."""
+    case = _citius_case(item, now)
+    return case[1] if case and case[1] < CITIUS_FIRST_YEAR else None
 
 
 def citius_abandoned(item: dict, now: datetime, written_to=frozenset()) -> str | None:
     """Why a Citius notice is taken for a forgotten one, or None: no sale date
-    (or a placeholder years ahead) in a case over CITIUS_UNDATED_YEARS old.
-    One you wrote about (`written_to`: listing IDs and case numbers) never is."""
+    (or a placeholder years ahead) in a case from before CITIUS_FIRST_YEAR or
+    over CITIUS_UNDATED_YEARS old. One you wrote about and have not closed
+    (`written_to`: listing IDs and case numbers) never is."""
     if item.get("source") != "citius" or item.get("id") in written_to:
         return None
     # Joined to its e-leilões sale (link_court_sales): that copy is hidden as the duplicate.
@@ -1994,13 +2014,11 @@ def citius_abandoned(item: dict, now: datetime, written_to=frozenset()) -> str |
     end = parse_dt(item.get("date_end"))
     if end is not None and end.year <= now.year + 3:
         return None
-    m = _CASE_NUMBER.search(item.get("raw_json") or "")
-    if not m or m.group(1).upper() in written_to:
+    case = _citius_case(item, now)
+    if not case or case[0] in written_to:
         return None
-    year = 2000 + int(m.group(2))
-    if year > now.year:
-        year -= 100
-    if now.year - year <= CITIUS_UNDATED_YEARS:
+    year = case[1]
+    if year >= CITIUS_FIRST_YEAR and now.year - year <= CITIUS_UNDATED_YEARS:
         return None
     return f"undated: no sale date and the case is from {year}"
 
@@ -2185,7 +2203,7 @@ def _first_prices(db: sqlite3.Connection) -> dict[str, float]:
 _DERIVED = ("price_drop_pct", "earlier_round", "case_land", "town_distance", "place_conflict", "beach",
             "airport", "station", "pollution", "guarda", "climate", "unlocated", "predicted_final", "score", "rank",
             "reasons", "excellent", "category", "kind", "live_score", "invest_score",
-            "research_only", "extreme_discount", "floor_guess")
+            "research_only", "extreme_discount", "floor_guess", "price_check")
 _SCORED: dict[str, dict[str, tuple]] = {}      # mode → {listing id → (row key, results, inputs)}
 _UNSCORED = {"last_seen", "is_new"}
 # Hidden reasons for a listing that cannot be bought any more: listed, not scored.
@@ -3050,9 +3068,12 @@ def _load_listings(db: sqlite3.Connection, *, filters: dict | None = None,
     statuses = listing_statuses(db)
     why_dismissed = dismiss_reasons(db)
     offers = latest_offers(db)
-    # Any letter, not only an offer: a notice you asked the court about stays in view.
+    # Any letter, not only an offer: a notice you asked the court about stays in
+    # view until you close it in the letter log.
     written_to = {str(v).split(",")[0].strip().upper() if "/" in str(v) else v
-                  for r in db.execute("SELECT DISTINCT listing_id, processo FROM carta_log") for v in r if v}
+                  for r in db.execute("SELECT DISTINCT listing_id, processo FROM carta_log "
+                                      "WHERE COALESCE(outcome, 'pending') NOT IN ('cancelled', 'lost', 'expired')")
+                  for v in r if v}
     # first prices; rounds (all listings: they span sites and dates); where each
     # municipality's town is; what ended sales closed at. Shared, rebuilt when their tables change.
     first_price, cases, towns, closes, land_market, floor_market = _shared_lookups(db, now)
@@ -3110,6 +3131,7 @@ def _load_listings(db: sqlite3.Connection, *, filters: dict | None = None,
         item["status"] = statuses.get(item["id"])
         offer = offers.get(item["id"])
         item["offer_outcome"] = offer["outcome"] if offer else None
+        item["old_case"] = old_case_year(item, now)
         # Task 7: mark whether this item has a valid (non-stale) investigation clearance.
         item["investigation_cleared"] = item["id"] in _investigation_cleared
         # Over common.check_max_price: kept so the scanner knows it, never scored,
@@ -3235,7 +3257,7 @@ def _load_listings(db: sqlite3.Connection, *, filters: dict | None = None,
             item["land_market"] = land_market
             item["floor_market"] = floor_market or {}
             inputs = _reads_record(log, shared, shared_memo)
-            _optional = {"research_only", "extreme_discount", "floor_guess",
+            _optional = {"research_only", "extreme_discount", "floor_guess", "price_check",
                          "live_rank", "invest_rank", "both_factor", "evaluator_state"}
             data = {k: item[k] for k in _DERIVED if k not in _optional}
             for _k in _optional:

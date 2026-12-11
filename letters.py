@@ -43,7 +43,8 @@ NL_NOTARY_SOURCES = {"netherlands", "veilingnotaris", "vastgoedveiling", "veilin
 HR_SOURCES = {"croatia", "fina"}
 # Auction houses that sell for insolvency administrators and enforcement agents (sources/pt_sellers.py).
 PT_SELLER_SOURCES = {"solventium", "vamgo", "vleiloes", "domuslegis", "exclusivagora", "leiloeiradolena",
-                     "viaserumos", "onefix", "leiloport", "maximovalor"}
+                     "viaserumos", "onefix", "leiloport", "maximovalor", "leiloversatil", "inlex", "leilon",
+                     "leilosil", "cparaiso", "justavenda"}
 ONLINE_SOURCES = {"eleiloes", "financas", "leilosoc", "centroleiloes", "bidleiloeira", *PT_SELLER_SOURCES,
                   "spain", "aeat", "subastasactivas", "biddit", "justiz_auktion", "greece",
                   "cliveemson", *NL_NOTARY_SOURCES, *HR_SOURCES}
@@ -176,7 +177,7 @@ def channel(item: dict) -> str:
         return "lawyer"
     if src in DE_COURT_SOURCES:
         return "hearing"
-    if src in IT_COURT_SOURCES:
+    if src in IT_COURT_SOURCES or src == "camaras":
         return "formal"
     if src in ONLINE_SOURCES:
         return "online"
@@ -197,6 +198,9 @@ _BID_CARDS = {
 
 def bid_card(item: dict) -> dict | None:
     card = _BID_CARDS.get(channel(item))
+    if item.get("source") == "camaras":
+        card = ("Submit your offer", "Hand in the sealed envelope at the town hall the way its conditions say, "
+                "then log it here.", "Log my offer")
     return dict(zip(("title", "text", "button"), card)) if card else None
 
 
@@ -322,6 +326,11 @@ def guidance(item: dict) -> str:
             return ("Sealed bids run by an auction house: read its conditions for the form, the place, the cutoff "
                     "and any cheque to enclose. Log your offer here to track it.")
         return "Auction house: bids are placed on its website. Log your bid here to track it."
+    if src == "camaras":
+        return ("Sale by the town hall (hasta pública): the offer goes to the town hall in a sealed envelope, with the "
+                "papers its conditions (condições or programa) list, before the deadline. The offers are opened in "
+                "public and those who sent one can usually bid higher there, so be present or send someone with a "
+                "power of attorney. Log your offer here to track it.")
     if src in PT_BANK_SOURCES or src in ES_SERVICER_SOURCES:
         return ("Bank-owned property: this is a negotiation, not an auction. Send an offer to the "
                 "seller and expect a counter-offer.")

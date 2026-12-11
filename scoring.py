@@ -2385,6 +2385,43 @@ def _soft_ceiling(s: float, why: list[str], reasons: list[str]) -> float:
     return SOFT_CEILING + (s - SOFT_CEILING) * SOFT_CEILING_SHARE
 
 
+def price_to_verify(item: dict, kind: str, pay: float, sealed: bool) -> list[str]:
+    """Why the price of a Portuguese or sealed-bid sale must be checked before it
+    is believed (kept as item["price_check"]). Shares and usufructs are skipped
+    before this (_skip_reason).
+
+    A sealed bid with one of these gets no bonus for being one: a low price that
+    nobody has checked is a question, not a chance (owner, 2026-12-11)."""
+    item.pop("price_check", None)
+    if item.get("country") != "PT" and not sealed:
+        return []
+    why = []
+    if not pay:
+        if sealed or forced_sale(item):
+            why.append("no price in the notice")
+    elif kind == "home":
+        from costs import SCORED_FLOORS, STATED_FLOORS, building_m2
+        floor, source = building_m2(item)
+        if price_too_far_below(item, pay):
+            why.append(f"over {INVEST_DISCOUNT_TRUST:.0%} under what homes here sell for — a share, a ruin, "
+                       "an occupied home or a wrong figure")
+        if sealed and (not floor or source not in STATED_FLOORS):
+            why.append("size only guessed, so the price is not really compared" if source in SCORED_FLOORS
+                       else "size not stated, so the price cannot be compared")
+    if why:
+        item["price_check"] = why
+    return why
+
+
+def _sealed_points(item: dict, kind: str, pay: float, sealed: bool, reasons: list[str]) -> float:
+    """The sealed-bid bonus, for a sale whose price needs no checking."""
+    doubts = price_to_verify(item, kind, pay, sealed)
+    if sealed:
+        reasons.append("sealed-bid (carta fechada)")
+    reasons.extend(f"verify the price: {d}" for d in doubts)
+    return 20 * w("sale") if sealed and not doubts else 0.0
+
+
 def _doubtful_home_eur(item: dict) -> float:
     if item.get("source") in BANK_PORTALS:
         return DOUBTFUL_BANK_HOME_EUR
@@ -2645,9 +2682,7 @@ def _score_detail(item: dict, now: datetime | None, targets: dict | None) -> tup
         elif pay > 60000:
             reasons.append(f"€{pay:,.0f} — not a low price")
 
-    if sealed:
-        s += 20 * w("sale")
-        reasons.append("sealed-bid (carta fechada)")
+    s += _sealed_points(item, kind, pay, sealed, reasons)
 
     if is_forced:
         s += 6 * w("sale")
@@ -3282,9 +3317,7 @@ def _score_land(item: dict, now: datetime | None, targets: dict | None) -> tuple
             reasons.append(f"price cut {drop:.0f}% since first seen")
 
     sealed = has_term(full, SEALED_BID_PATTERNS, negations=False)
-    if sealed:
-        s += 20 * w("sale")
-        reasons.append("sealed-bid (carta fechada)")
+    s += _sealed_points(item, kind, pay, sealed, reasons)
     is_forced = forced_sale(item)
     if is_forced:
         s += 6 * w("sale")
@@ -3850,6 +3883,8 @@ def _score_invest(item: dict, now: datetime | None, targets: dict | None) -> tup
     elif floor_source == "notice":
         reasons.append(f"floor {area:.0f} m² from the notice, not a land area stored on the listing")
     pay = _pay(item)
+    doubts = price_to_verify(item, kind, pay, has_term(full, SEALED_BID_PATTERNS, negations=False))
+    reasons.extend(f"verify the price: {d}" for d in doubts)
     chosen = selected_acquisition(item)
     if chosen["kind"] == "predicted":
         pay = chosen["amount"]

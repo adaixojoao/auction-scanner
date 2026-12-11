@@ -225,6 +225,7 @@ and with no guarantee between two windows.
    | Sale | How you bid | Letters |
    |---|---|---|
    | 🇵🇹 Court sale (Citius) | Sealed letter, or negotiation with the agente de execução | Offer (carta fechada / negociação particular / adjudicação) · Information request |
+   | 🇵🇹 Town hall (hasta pública) | Sealed envelope at the town hall, then open bidding | **Log my offer** |
    | 🇵🇹 e-leilões, Finanças, auction houses | Online, on the site | Information request (e-leilões) · **Log my bid** |
    | 🇵🇹 Banks (Novo Banco, CGD, BPI…) | Negotiation | Purchase offer to the bank |
    | 🇪🇸 BOE court and tax auctions | Online at subastas.boe.es (Cl@ve or certificate, 5% deposit) | Information request to the court (occupancy, visits, charges, debts) · **Log my bid** |
@@ -614,6 +615,13 @@ than €20,001 instead of jumping at a step.
   areas, Setúbal, the Algarve, big cities); elsewhere the municipality's.
 - **Unknown size** says *size unknown — ask* (−4), and a text that registers a
   property at the criminal registry is flagged *confirm with the court*.
+- **Old court cases.** A Citius notice with no real sale date in a case from
+  before 2023 is hidden (*Show → Hidden* lists it) unless you starred it or have
+  an open letter about it. One with a date still to come stays, marked **Old case**.
+- **Verify price.** A Portuguese or sealed-bid sale whose price is missing, is over
+  70% under what homes there sell for, or (sealed bids) cannot be compared because
+  the size is not stated is marked **Verify price**, and gets no sealed-bid bonus
+  until that is settled.
 - **Citius and e-leilões are one sale.** A Citius electronic auction is joined
   to its e-leilões page (case number, else municipality and exact base value):
   it gets the link, end date, photo and bids, and is listed once.
@@ -667,7 +675,7 @@ than €20,001 instead of jumping at a step.
 - **Price:** up the lower the amount you would actually pay (current bid, else
   minimum, else price); down above about €60,000. Up for a deep bid-to-value
   discount, no bids yet and a price cut since first seen.
-- **Sale:** a sealed-bid (*carta fechada*) sale is a great chance (+20), and so
+- **Sale:** a sealed-bid (*carta fechada*) sale is a great chance (+20, once its price needs no checking), and so
   is one where you name the price and none is published (+18). Up for forced
   and tax sales, a tiny minimum bid, ending soon. Down if occupied, no road
   access, or inheritance rights only.
@@ -732,7 +740,7 @@ summary.
 
 | Country | Sources |
 |---|---|
-| PT | e-leilões, Citius, leilosoc, BCP, Whitestar, CGD, Santander, BPI, Imobancos, Centro de Leilões, Bid Leiloeira · *idealista (Selenium, on request)* · Portal das Finanças (with your account: Settings → Accounts) · not scanned: Novo Banco (portal closed) |
+| PT | e-leilões, Citius, leilosoc, BCP, Whitestar, CGD, Santander, BPI, Imobancos, Centro de Leilões, Bid Leiloeira · insolvency sellers: Solventium, VAMGO, VLeilões, Domus Legis, Exclusivagora, Leiloeira do Lena, Via Serumos, Onefix, Leiloport, Maximovalor, Leiloversátil, INLEX, LeilOn, Leilosil, C. Paraíso, Justavenda · town halls selling by sealed bid: Figueira da Foz, Leiria, Coimbra, Aveiro, Ílhavo, Vila Nova de Gaia, Viseu, Barreiro, Moita, Palmela, Portimão · *idealista (Selenium, on request)* · Portal das Finanças (with your account: Settings → Accounts) · not scanned: Novo Banco (portal closed), Segurança Social property (IGFSS: its list was empty in Dec 2026) |
 | ES | BOE subastas (includes AEAT tax auctions), Servihabitat (cheapest 20 per province), Haya · not scanned: Sareb (bot wall); SubastasActivas (aggregator, largely the same as BOE; on request) |
 | FR | licitor, Enchères Publiques |
 | IT | astegiudiziarie, PVP Giustizia (search API), Astalegale (search API) · not scanned: Gobid Real (bot wall) |
