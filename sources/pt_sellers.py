@@ -28,6 +28,7 @@ from sources import ScanCount, register
 from sources.pt import _citius_extract_location
 
 DELAY = 0.4                 # between requests to one site
+SITE_DELAY = {"leiloversatil": 3}         # its robots.txt asks for 3 seconds
 MAX_SALES = 120             # detail pages read per site and scan
 
 NEGOCIACAO, CARTA, ONLINE, PRESENCIAL = (
@@ -141,7 +142,7 @@ def find_concelho(*texts) -> tuple[str | None, str | None]:
     "hamlet, parish, municipality", sometimes with the district last."""
     known = _concelhos()
     for text in texts:
-        parts = [re.sub(r"^(?:d[aeo]s?|em|n[ao])\s+", "", p) for p in
+        parts = [re.sub(r"^(?:concelho\s+)?(?:d[aeo]s?|em|n[ao])\s+", "", p) for p in
                  re.split(r"\s*[,;/()|»]\s*|\s+[-–—]\s+|\s+e distrito\b.*", _plain_keep(text)) if p]
         hits = [known[p] for p in parts if p in known]
         if hits:
@@ -241,7 +242,7 @@ class _Site:
             self.partial = True
             return None
         self.pages += 1
-        time.sleep(DELAY)
+        time.sleep(DELAY and SITE_DELAY.get(self.source, DELAY))
         # Two of them do not name their charset, and requests then reads UTF-8 as Latin-1.
         if "charset" not in (resp.headers.get("Content-Type") or "").lower():
             resp.encoding = "utf-8"
@@ -306,6 +307,16 @@ def _vertex_value(block, label: str) -> float | None:
     return (parse_price(m.group(1)) or None) if m else None
 
 
+def _vertex_columns(block) -> dict[str, str]:
+    """Leiloversátil puts a lot's labels in one table row and its values in the
+    next: {"Valor Minimo": "80.000,00 €"}."""
+    labels, values = block.select_one(".linha_labels"), block.select_one(".linha_values")
+    if labels is None or values is None:
+        return {}
+    return {_text(a): _text(b) for a, b in zip(labels.find_all("td", recursive=False),
+                                               values.find_all("td", recursive=False))}
+
+
 def vertex_lots(html: str, base: str, sale: dict) -> list[dict]:
     """The lots of one sale page."""
     soup = BeautifulSoup(html, "html.parser")
@@ -315,10 +326,11 @@ def vertex_lots(html: str, base: str, sale: dict) -> list[dict]:
     page = _text(soup)
     crumb = re.search(r"›\s*([^›]{4,40}?)\s*›", page)
     method = sale_method(crumb.group(1)) if crumb else None
-    heading = sale.get("title") or ""
+    # Leiloversátil's reads "Leilão Eletrónico | Casa de rés-do-chão. https://…"
+    heading = re.sub(r"^Leil[aã]o \w+ \| |\s*https?://.*$", "", sale.get("title") or "")
     point = re.search(r"Latitude:\s*(-?\d+\.\d+)\s*-\s*Longitude:\s*(-?\d+\.\d+)", page)
     lots = []
-    for text_el in soup.select(".texto_lote"):
+    for text_el in soup.select(".texto_lote, .descricao_venda_detalhe"):
         block = text_el.find_parent("section")
         link = block.select_one('a[href*="leilao="]') if block else None
         if not link:
@@ -331,11 +343,13 @@ def vertex_lots(html: str, base: str, sale: dict) -> list[dict]:
             continue
         image = block.select_one("img[src]")
         where = re.search(r"Localiza[cç][aã]o:\s*(.{3,90}?)(?:\s+Nota:|$)", text)
+        columns = _vertex_columns(block)
+        value = lambda label: (_vertex_value(block, label) or next(  # noqa: E731
+            (parse_price(v) or None for k, v in columns.items() if re.fullmatch(label, k, re.I)), None))
         lots.append({
             "id": lot_id, "url": safe_url(link["href"], base + "/"), "text": text,
-            "base": _vertex_value(block, r"Valor (?:Base|de Venda)"),
-            "minimum": _vertex_value(block, r"Valor M[ií]nimo"),
-            "opening": _vertex_value(block, r"Valor (?:de )?Abertura"),
+            "base": value(r"Valor (?:Base|de Venda)"), "minimum": value(r"Valor M[ií]nimo"),
+            "opening": value(r"Valor (?:de )?Abertura"), "bid": value(r"Valor Actual"),
             "method": method or sale.get("method"), "end": end,
             "processo": find_processo(text) or find_processo(page[:1500]) or sale.get("processo"),
             "image": safe_url(image["src"], base + "/") if image else None,
@@ -795,5 +809,254 @@ def scrape_maximovalor(db, max_price: float = 100000, **_):
     return site.count(_save(db, "maximovalor", lots, max_price))
 
 
+# ─── Leiloversátil: the same software as Solventium ─────────────────
+
+@register("leiloversatil", "PT")
+def scrape_leiloversatil(db, max_price: float = 100000, **_):
+    """leiloversatil.pt — insolvency sales, mostly online auctions."""
+    return _scrape_vertex(db, "leiloversatil", "https://www.leiloversatil.pt", max_price)
+
+
+# ─── INLEX ──────────────────────────────────────────────────────────
+# OneFix's addresses with another template. Its undated lots are private sales
+# kept on the site for years ("Data Início 22 Agosto, 2023", Dec 2026).
+
+INLEX = "https://www.inlexleiloeira.pt"
+INLEX_LISTS = ("tipo_verbas/1/Imoveis", "modalidade_verbas/1/Carta_Fechada")
+FIRST_YEAR = 2023             # an undated lot put up before this is taken for a forgotten one
+_LONG_DATE = re.compile(r"(\d{1,2})\s+(?:de\s+)?([A-Za-zç]+),?\s+(?:de\s+)?(\d{4})")
+_PT_MONTHS = {m: i for i, m in enumerate(("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto",
+                                          "setembro", "outubro", "novembro", "dezembro"), 1)}
+
+
+def _long_date(text) -> str | None:
+    """"15:00 - 14 Janeiro, 2027" or "11 de dezembro de 2026" as an ISO date-time."""
+    m = _LONG_DATE.search(str(text or ""))
+    month = _PT_MONTHS.get(normalize(m.group(2))) if m else None
+    if not month:
+        return None
+    return _iso(f"{int(m.group(1)):02d}/{month:02d}/{m.group(3)}" + "".join(
+        f" {t}" for t in re.findall(r"\b\d{1,2}:\d{2}\b", str(text))[:1]))
+
+
+def inlex_lots(html: str) -> list[dict]:
+    """The lots of a list page that are still on sale."""
+    lots = {}
+    for card in BeautifulSoup(html, "html.parser").select(".project-single"):
+        link = card.select_one('h3 a[href^="/verba/"]')
+        m = re.match(r"/verba/(\d+)", link["href"]) if link else None
+        if not m or "TERMINAD" in _text(card.select_one(".homes")).upper():
+            continue
+        image = card.select_one("img[src]")
+        lots.setdefault(m.group(1), {
+            "id": m.group(1), "href": link["href"], "title": _text(link),
+            "place": _text(card.select_one(".homes-address")) or None,
+            "method": sale_method(_text(card.select_one(".c-verba-individual-label"))),
+            "image": safe_url(image["src"], INLEX + "/") if image else None})
+    return list(lots.values())
+
+
+def inlex_detail(html: str, lot: dict) -> dict | None:
+    """The lot with its page's figures; None for one put up before FIRST_YEAR
+    with no end date."""
+    # The other lots it suggests carry their own sale type and countdown.
+    page = _text(BeautifulSoup(html, "html.parser")).split("Outras Verbas")[0]
+    start = _long_date((re.search(r"Data In[ií]cio\s+(.{5,40})", page) or [None, ""])[1])
+    end = _long_date((re.search(r"Data (?:de )?(?:Fim|T[eé]rmino)\s+(.{5,40})", page) or [None, ""])[1])
+    if not end and start and int(start[:4]) < FIRST_YEAR:
+        return None
+    text = re.search(r"Informa[cç][aã]o Geral\s+(.+?)\s+Partilhar\b", page)
+    method = re.search(r"(Leil[aã]o Eletr[oó]nico|Carta Fechada|Negocia[cç][aã]o)\s+(?:Faltam|Datas|Brevemente|Visitas)\b", page)
+    point = re.search(r"GPS:\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)", page)
+    address = re.search(r"Morada:\s*(.+?)\s+GPS:", page)
+    value = lambda label: (parse_price((re.search(label + r"\s+([\d .]+,\d{2})\s*€", page) or [None, ""])[1]) or None)  # noqa: E731
+    return {**lot, "url": safe_url(lot["href"], INLEX + "/"), "text": text.group(1) if text else "",
+            "method": lot.get("method") or (sale_method(method.group(1)) if method else None),
+            "base": value("Valor Base"), "minimum": value("Valor M[ií]nimo(?: (?:de )?Venda)?"),
+            "opening": value("Valor (?:de )?Abertura"), "end": end, "processo": find_processo(page),
+            "concelho": lot.get("place"), "freguesia": (lot.get("place") or "").rpartition(",")[0].strip() or None,
+            "place": address.group(1) if address else lot.get("place"),
+            "lat": float(point.group(1)) if point else None, "lon": float(point.group(2)) if point else None}
+
+
+@register("inlex", "PT")
+def scrape_inlex(db, max_price: float = 100000, **_):
+    """inlexleiloeira.pt — insolvency sales around Leiria, mostly private negotiation."""
+    site = _Site("inlex", INLEX)
+    lots = {}
+    for path in INLEX_LISTS:
+        for lot in inlex_lots(site.get(path) or ""):
+            if lot_kind(lot["title"]):
+                lots.setdefault(lot["href"], lot)
+    found = [inlex_detail(html, lots[path]) for path, html in site.details(lots)]
+    return site.count(_save(db, "inlex", [lot for lot in found if lot], max_price))
+
+
+# ─── LeilOn, Leilosil, C. Paraíso: the same software ────────────────
+# /pt/auction/list has the running sales. LeilOn lists the lots themselves; the
+# other two list sales, whose pages hold the lots. The dates and figures are
+# filled in by the page's own call to auction/get-list-info.
+
+_WHEELT_PAGES = 10
+
+
+def wheelt_sales(html: str) -> list[dict]:
+    """The sales a list page shows that have not ended: {href, end, method}."""
+    sales = {}
+    for dated in BeautifulSoup(html, "html.parser").select("li .date-count"):
+        card = dated.find_parent("li")
+        link = card.select_one(".title a[href], h2 a[href]")
+        if link is None or "lot" in (card.get("class") or []) or "Terminou" in _text(dated):
+            continue
+        kind = card.select_one(".lot-auction-type-container img[title]")
+        sales.setdefault(link["href"], {"href": link["href"], "method": sale_method(kind["title"]) if kind else None})
+    return list(sales.values())
+
+
+def wheelt_lots(html: str, base: str, sale: dict | None = None) -> list[dict]:
+    """The lots on a page, without the figures (wheelt_figures adds them)."""
+    soup = BeautifulSoup(html, "html.parser")
+    stated = None
+    if sale is not None:
+        # "Carta Fechada Começa a 10/11/2026 - 14:00 | Termina a …"; the menu names every type.
+        m = re.search(r"(Leil[aã]o \w+|Negocia[cç][aã]o Particular|Carta Fechada)\s+(?:Come[cç]a|Termina|Come[cç]ou) a", _text(soup))
+        stated = sale_method(m.group(1)) if m else None
+    lots = []
+    for card in soup.select("li.lot[data-lot-id]"):
+        link = card.select_one("h2 a[href]")
+        if link is None or card.select_one(".terminated"):
+            continue
+        image = card.select_one("img[src*='/lots/']")
+        text = _text(card.select_one(".description"))
+        lots.append({
+            "id": card["data-lot-id"], "url": safe_url(link["href"], base + "/"), "title": _text(link), "text": text,
+            "method": sale_method(_text(card.select_one(".type"))) or stated or (sale or {}).get("method"),
+            "district": _text(card.select_one(".district")) or None,
+            "image": safe_url(image["src"], base + "/") if image else None, "processo": find_processo(text)})
+    single = soup.select_one(".lot-view .description")
+    ids = set(re.findall(r'id="lot_(\d+)"', html))
+    if not lots and single is not None and len(ids) == 1:
+        # A sale with one lot opens on the lot itself.
+        title = next((t for t in map(_text, soup.select("h1:not(.logo):not(.page-title)")) if t), "")
+        image, text = soup.select_one("img[src*='/lots/']"), _text(single)
+        details = _text(soup.select_one(".lot-details"))
+        where = re.search(r"Concelho:\s*(.+?)(?:\s+\w+:|$)", details)
+        lots.append({"id": ids.pop(), "url": safe_url((sale or {}).get("href") or "", base + "/"), "title": title,
+                     "text": text, "method": stated or (sale or {}).get("method"), "processo": find_processo(text),
+                     "concelho": where.group(1) if where else None,
+                     "image": safe_url(image["src"], base + "/") if image else None})
+    return lots
+
+
+def wheelt_figures(lot: dict, info: dict) -> dict | None:
+    """The lot with its dates and amounts, or None when it is closed.
+
+    complete_amount is the base value, reserve_amount the minimum and
+    base_amount the opening bid; C. Paraíso only gives the last."""
+    if info.get("status") not in ("open", "pending"):
+        return None
+
+    def amount(key):
+        try:
+            return float(info.get(key) or 0) or None
+        except (TypeError, ValueError):
+            return None
+    return {**lot, "base": amount("complete_amount"), "minimum": amount("reserve_amount"),
+            "opening": amount("base_amount"), "bid": amount("licitation_amount"),
+            "end": str(info.get("end_at") or "").replace(" ", "T") or None}
+
+
+def _scrape_wheelt(db, source: str, base: str, max_price: float) -> ScanCount:
+    site = _Site(source, base)
+    lots: dict[str, dict] = {}
+    sales: dict[str, dict] = {}
+    for page in range(1, _WHEELT_PAGES + 1):
+        html = site.get(f"pt/auction/list?page={page}")
+        if not html:
+            break
+        for lot in wheelt_lots(html, base):
+            lots.setdefault(lot["id"], lot)
+        for sale in wheelt_sales(html):
+            sales.setdefault(sale["href"], sale)
+        if f"page={page + 1}" not in html:
+            break
+    for href, html in site.details(sales):
+        for lot in wheelt_lots(html, base, sales[href]):
+            lots.setdefault(lot["id"], lot)
+    wanted = {i: lot for i, lot in lots.items() if lot_kind(lot["title"], lot["text"])}
+    if not wanted:
+        return site.count(0)
+    resp = site.session.post(f"{base}/pt/auction/get-list-info", data={"lot_ids[]": list(wanted)},
+                             headers={"X-Requested-With": "XMLHttpRequest"})
+    resp.raise_for_status()
+    info = resp.json().get("lots") or {}
+    found = [wheelt_figures(lot, info[i]) for i, lot in wanted.items() if i in info]
+    if len(info) < len(wanted):
+        site.partial = True
+    return site.count(_save(db, source, [lot for lot in found if lot], max_price))
+
+
+@register("leilon", "PT")
+def scrape_leilon(db, max_price: float = 100000, **_):
+    """leilon.pt — insolvency sales in the north and centre."""
+    return _scrape_wheelt(db, "leilon", "https://www.leilon.pt", max_price)
+
+
+@register("leilosil", "PT")
+def scrape_leilosil(db, max_price: float = 100000, **_):
+    """leilosil.pt — insolvency sales in the north."""
+    return _scrape_wheelt(db, "leilosil", "https://www.leilosil.pt", max_price)
+
+
+@register("cparaiso", "PT")
+def scrape_cparaiso(db, max_price: float = 100000, **_):
+    """cparaiso.pt — insolvency sales, Lisbon."""
+    return _scrape_wheelt(db, "cparaiso", "https://cparaiso.pt", max_price)
+
+
+# ─── Justavenda ─────────────────────────────────────────────────────
+# One page with every sale, the ended ones too.
+
+JUSTAVENDA = "https://www.justavenda.pt"
+
+
+def justavenda_lots(html: str) -> list[dict]:
+    lots = []
+    for card in BeautifulSoup(html, "html.parser").select('div[id^="auction-"]'):
+        page = _text(card)
+        if "terminado" in _text(card.select_one(".status-label")).lower():
+            continue
+        # The figures sit in labelled boxes; the long form below repeats some.
+        ends = re.search(r"Fim da venda\s+(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2})", page)
+        base = re.search(r"Valor Base\s*:?\s*([\d.]+,\d{2})\s*€", page)
+        bid = re.search(r"[UÚ]ltima oferta:\s*([\d.]+,\d{2})\s*€", page)
+        text = re.search(r"Descri[cç][aã]o\s+(.+?)\s+WC\b", page)
+        point = re.search(r"GPS:\s*(-?\d+\.\d+)\s*,?\s+(-?\d+\.\d+)", page)
+        label = lambda name, then: (re.search(name + r":\s*(.+?)\s+" + then + ":", page) or [None, None])[1]  # noqa: E731
+        image = card.select_one("img[src]")
+        base_value = parse_price(base.group(1)) if base else None
+        offer = parse_price(bid.group(1)) if bid else None
+        lots.append({
+            "id": card["id"].removeprefix("auction-"), "url": f"{JUSTAVENDA}/vendas/#{card['id']}",
+            "title": _text(card.select_one(".item-description")), "text": text.group(1) if text else "",
+            "method": sale_method(_text(card.select_one("span.uppercase"))), "base": base_value or None,
+            # It shows the base value as the "last offer" until somebody bids.
+            "bid": offer if offer and offer != base_value else None,
+            "end": _iso(" ".join(ends.groups())) if ends else None, "processo": find_processo(page),
+            "district": label("Distrito", "Concelho"), "concelho": label("Concelho", "Freguesia"),
+            "freguesia": label("Freguesia", "GPS"), "place": label("Morada", "Distrito"),
+            "lat": float(point.group(1)) if point else None, "lon": float(point.group(2)) if point else None,
+            "image": safe_url(image["src"], JUSTAVENDA + "/") if image else None})
+    return lots
+
+
+@register("justavenda", "PT")
+def scrape_justavenda(db, max_price: float = 100000, **_):
+    """justavenda.pt — insolvency and enforcement sales, Lisbon and the west."""
+    site = _Site("justavenda", JUSTAVENDA)
+    return site.count(_save(db, "justavenda", justavenda_lots(site.get("vendas/") or ""), max_price))
+
+
 SELLERS = ("solventium", "vamgo", "vleiloes", "domuslegis", "exclusivagora", "leiloeiradolena",
-           "viaserumos", "onefix", "leiloport", "maximovalor")
+           "viaserumos", "onefix", "leiloport", "maximovalor",
+           "leiloversatil", "inlex", "leilon", "leilosil", "cparaiso", "justavenda")

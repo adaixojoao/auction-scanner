@@ -223,3 +223,106 @@ def test_the_first_page_failing_is_an_error(db, fake_http):
     for name in ps.SELLERS:
         with pytest.raises(Exception, match="500"):
             REGISTRY[name].func(db)
+
+
+def test_leiloversatil_labels_in_one_row_and_values_in_the_next(db, fake_http):
+    card = f"""<article><p class="tipo_leilao">LEILÃO ELECTRÓNICO</p><a href="./?page=venda&amp;venda=12&amp;tipo=2">ACEDER</a>
+      <h1 class="post_title">Leilão Eletrónico | Moradia T3 em Pombal. https://www.example.pt/</h1>Fim: {DMY} 15:00</article>"""
+    sale = """<section class="section"><a href="./?page=leilao&amp;leilao=90&amp;venda=12&amp;tipo=2"><img src="/images/1.jpg"></a>
+      <p class="descricao_venda_detalhe">Moradia com 90 m2, concelho de Pombal.</p><table><tr class="linha_labels">
+      <td>Tempo restante</td><td>Valor Minimo</td><td>Valor Abertura</td><td>Valor Actual</td></tr><tr class="linha_values">
+      <td>VENDA TERMINADA</td><td>80.000,00 €</td><td>50.000,00 €</td><td>0,00 €</td></tr></table></section>"""
+    serve(fake_http, {"?tipo=2": card, "?page=venda&venda=12": sale})
+    assert REGISTRY["leiloversatil"].func(db) == 1
+    home = saved(db, "leiloversatil")["90"]
+    assert (home["min_price"], home["current_bid"], home["raw"]["valor_abertura"]) == (80000, None, 50000)
+    assert home["title"] == "Moradia T3 em Pombal." and home["concelho"] == "Pombal"
+
+
+def test_inlex_drops_ended_and_forgotten_lots(db, fake_http):
+    def card(i, title, label="", extra=""):
+        return (f'<div class="project-single"><div class="homes">{extra}<div class="c-verba-individual-label">{label}</div></div>'
+                f'<h3><a href="/verba/{i}/x">{title}</a></h3><p class="homes-address"><span>Pataias, Alcobaça</span></p></div>')
+
+    def page(dates, values=""):
+        return (f"<p>Informação Geral Tipo: Moradia Casa com 80 m2 Partilhar Facebook Morada: Rua do Exemplo GPS: 39.5, -8.9 "
+                f"Ver no Mapa Negociação Datas {dates} Visitas Por marcação {values}</p><p>Outras Verbas Leilão Eletrónico "
+                "Valor Base 1 000,00 €</p>")
+    end = f"Data Fim 15:00 - {SOON.day} {list(ps._PT_MONTHS)[SOON.month - 1].title()}, {SOON.year}"
+    serve(fake_http, {
+        "tipo_verbas/1/Imoveis": card(1, "Moradia T2") + card(2, "Casa antiga") + card(3, "Loja", extra="TERMINADO")
+        + card(4, "Volvo, matrícula AA-00-AA"),
+        "/verba/1/x": page(end, "Valores Valor Base 60 000,00 € Valor Mínimo Venda 51 000,00 €"),
+        "/verba/2/x": page("Data Início 00:00 - 22 Agosto, 2019")})
+    assert REGISTRY["inlex"].func(db) == 1
+    home = saved(db, "inlex")["1"]
+    assert (home["price"], home["min_price"], home["concelho"], home["area_m2"]) == (60000, 51000, "Alcobaça", 80)
+    assert home["date_end"][:16] == f"{SOON.date().isoformat()}T15:00" and home["raw"]["modalidade"] == ps.NEGOCIACAO
+
+
+@pytest.mark.parametrize("text,iso", [("15:00 - 14 Janeiro, 2027", "2027-01-14T15:00:00"),
+                                      ("11 de março de 2026", "2026-03-11T00:00:00"), ("14 Foo, 2027", None), (None, None)])
+def test_long_date(text, iso):
+    assert ps._long_date(text) == iso
+
+
+def wheelt(fake_http, pages, info):
+    def handler(method, url, kw):
+        if url.endswith("get-list-info"):
+            return FakeResponse(json_data={"lots": info})
+        return FakeResponse(next((v for k, v in pages.items() if url.endswith(k)), "<html></html>"))
+    return fake_http(handler)
+
+
+def figures(**kw):
+    return {"status": "open", "end_at": SOON.strftime("%Y-%m-%d 11:00:00"), **kw}
+
+
+def test_leilon_lists_the_lots_themselves(db, fake_http):
+    def lot(i, title, over=False):
+        return (f'<li class="lot" data-lot-id="{i}"><h2><a href="https://www.leilon.pt/pt/auction/lot/id/{i}">{title}</a></h2>'
+                f'<div class="type">Carta Fechada</div><div class="description">Processo 999981/25.1T8VNF, Amarante</div>'
+                + ('<p class="value terminated"></p>' if over else "") + "</li>")
+    wheelt(fake_http, {"list?page=1": lot(1, "Moradia T3 | Amarante") + lot(2, "Prédio rústico", over=True) + lot(3, "Renault Clio")
+                       + lot(4, "Terreno em Amarante")},
+           {"1": figures(complete_amount="50000.00", reserve_amount="42500.00", base_amount="25000", licitation_amount="0"),
+            "4": figures(status="closed", base_amount="10")})
+    assert REGISTRY["leilon"].func(db) == 1
+    home = saved(db, "leilon")["1"]
+    assert (home["price"], home["min_price"], home["current_bid"], home["concelho"]) == (50000, 42500, None, "Amarante")
+    assert home["raw"]["modalidade"] == ps.CARTA and home["raw"]["processo"] == "999981/25.1T8VNF"
+
+
+@pytest.mark.parametrize("name", ["cparaiso", "leilosil"])
+def test_a_sale_with_one_lot_opens_on_the_lot(db, fake_http, name):
+    def sale(slug, when):
+        return (f'<li><div class="title"><h2><a href="https://example.pt/pt/leiloes/{slug}">Moradia</a></h2></div>'
+                f'<div class="lot-auction-type-container"><img title="Leilão Online"></div><span class="date-count">{when}</span></li>')
+    lot = ('<h1 class="logo"></h1><h1>Moradia V3 - Freguesia de Vestiária, Concelho de Alcobaça</h1><div id="lot_62"></div>'
+           '<div class="lot-view"><div class="description">Verba 01: Prédio urbano, área total de 183m2</div></div>')
+    session = wheelt(fake_http, {"list?page=1": sale("aberta", "Termina a 14/12/2026") + sale("fechada", "Terminou a 01/12/2026"),
+                                 "/aberta": lot}, {"62": figures(base_amount="92736.03", licitation_amount="94000")})
+    assert REGISTRY[name].func(db) == 1
+    home = saved(db, name)["62"]
+    assert (home["price"], home["current_bid"], home["concelho"]) == (92736.03, 94000, "Alcobaça")
+    assert home["raw"]["modalidade"] == ps.ONLINE and home["url"].endswith("/aberta")
+    assert not any("fechada" in c[1] for c in session.calls)
+
+
+def test_justavenda(db, fake_http):
+    def card(i, status, title="Moradia T2"):
+        return (f'<div id="auction-{i}"><span class="uppercase">Leilão Online</span><span class="status-label">{status}</span>'
+                f'<div class="item-description">{title}</div><p>Fim da venda {DMY} 15:00 Valor Base: 4.335,00 € Última oferta: '
+                '4.335,00 € Morada: Rua do Exemplo Distrito: Santarém Concelho: Cartaxo Freguesia: Ereira GPS: 39.16, -8.86</p></div>')
+    serve(fake_http, {"/vendas/": card(1, "Leilão iniciado") + card(2, "Leilão terminado") + card(3, "Leilão iniciado", "Ford Transit")})
+    assert REGISTRY["justavenda"].func(db) == 1
+    home = saved(db, "justavenda")["1"]
+    assert (home["price"], home["current_bid"], home["concelho"], home["district"]) == (4335, None, "Cartaxo", "Santarém")
+    assert home["date_end"][:16] == f"{SOON.date().isoformat()}T15:00"
+
+
+def test_every_seller_is_registered_everywhere():
+    from letters import PT_SELLER_SOURCES
+    from source_validation import CATALOG
+    assert set(ps.SELLERS) == PT_SELLER_SOURCES
+    assert all(REGISTRY[n].default and n in CATALOG for n in (*ps.SELLERS, "camaras"))

@@ -414,3 +414,13 @@ def test_unknown_amounts_are_not_shown_as_zero_and_help_is_visible(app):
     assert "low end not priced" in text and "high end not priced" in text and "€0" not in text
     assert app.page.is_visible("#f-sale-method-help")
     assert "Portuguese and Dutch" in app.text("#f-sale-method-help")
+
+
+def test_a_price_to_check_and_an_old_court_case_are_marked(app, add):
+    add(source="citius", external_id="old", title="Moradia T3", price=None, date_end="2028-01-01T10:00:00+00:00",
+        description="Venda mediante proposta em carta fechada", raw_json={"processo": "999904/05.0TBPMS"})
+    app.open()
+    app.idle()
+    marks = app.page.locator('#rows tr[data-id="citius:old"] .badge').all_text_contents()
+    assert "Verify price" in marks and "Old case 2005" in marks
+    assert "Verify price" not in (row(app, 1).text_content() or "")
