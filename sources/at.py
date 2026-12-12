@@ -43,7 +43,7 @@ _AT_FIELD = r"{label}:\s*(.+?)(?=\s+(?:Grundstücksgröße|Objektgröße|Schätz
             r"Geringstes Gebot|Sonstige Hinweise|Kategorie\(n\)|Beschreibung(?: \(\w+\))?|Grundbuch|Liegenschaftsadresse|"\
             r"PLZ/Ort|EZ|Grundstücksnr\.|BLNr|$):)"
 _AT_DATE = _re.compile(r"(?:Neuer )?Versteigerungstermin:\s*am\s*(\d{1,2}\.\d{1,2}\.\d{4})")
-_AT_GONE = _re.compile(r"\b(?:Entfall des Termins|Einstellung|Aufhebung)\b")
+_AT_GONE = _re.compile(r"\b(?:Entfall des Termins|Einstellung|Aufhebung|Zuschlag (?:mit|ohne) Überbot)\b")
 
 
 def _at_field(text: str, label: str) -> str | None:
@@ -52,7 +52,7 @@ def _at_field(text: str, label: str) -> str | None:
 
 
 def edikt_listing(url: str, html: str) -> dict | None:
-    """One court notice as a listing, or None when the date was cancelled."""
+    """One court notice as a listing, or None when the date was cancelled or it is already awarded."""
     soup = _Soup(html, "html.parser")
     text = _re.sub(r"\s+", " ", soup.get_text(" ")).strip()
     head = text[:400]

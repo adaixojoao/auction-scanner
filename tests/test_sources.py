@@ -11,7 +11,7 @@ from sources._cards import CardSite, listing_id_from_url, scrape_cards
 
 def test_registry_is_complete():
     load_all()
-    assert len(REGISTRY) == 152
+    assert len(REGISTRY) == 162
     for s in REGISTRY.values():
         assert s.country in COUNTRY_NAMES or s.country == "EU", s
         assert s.description, f"{s.name} needs a docstring"
@@ -31,7 +31,7 @@ def test_registry_is_complete():
                                                      "exclusivagora", "leiloeiradolena", "viaserumos",
                                                      "onefix", "leiloport", "maximovalor", "leiloversatil", "inlex",
                                                      "leilon", "leilosil", "cparaiso", "justavenda", "camaras",
-                                                     "decisoes", "predimed", "caimoveis", "olx"}
+                                                     "decisoes", "predimed", "caimoveis", "olx", "lexleiloes", "leilostar"}
     assert {s.name for s in sources_for(["BE"])} == {"era", "immovlan", "immoweb", "finimmo", "wallonie", "notairebe"}
     assert "notaires" in {s.name for s in sources_for(["FR"])}
     assert {s.name for s in sources_for(["LU"])} == {"athome", "wortimmo"}
@@ -294,6 +294,20 @@ def test_zvg_parses_aktenzeichen_blocks():
     assert "Pyrbaum" in rows[0]["title"]
     assert rows[0]["date_end"] and rows[0]["date_end"].startswith("2026-11-15")
     assert rows[1]["eid"] == "49052" and rows[1]["price"] == 210000
+    assert (rows[0]["town"], rows[0]["tipo"], rows[1]["tipo"]) == ("Pyrbaum", "apartamento", "casa")
+
+
+def test_zvg_reads_the_spelled_out_date_the_town_and_the_kind():
+    from sources.de import parse_zvg_results, zvg_date, zvg_place
+    assert zvg_date("Freitag, 18. Dezember 2026, 09:00 Uhr").startswith("2026-12-18")
+    assert zvg_date("Montag, 1. März 2027").startswith("2027-03-01") and zvg_date("") is None
+    assert zvg_place("Kfz-Stellplatz (Tiefgarage) : Musterweg 1, 88212 Ravensburg") == ("Ravensburg", "box, cantina o altro")
+    assert zvg_place("Doppelhaushälfte : Musterweg 1, 01979 Lauchhammer, Süd") == ("Lauchhammer", "casa")
+    assert zvg_place("unbebautes Grundstück, Wald : Am Brandfleck") == (None, "terreno")
+    html = """<table><tr><td>Aktenzeichen</td><td><a href="index.php?button=showZvg&amp;zvg_id=7&amp;land_abk=th">1 K 1/26</a></td></tr>
+      <tr><td>Objekt/Lage</td><td>Wohnhaus : Musterweg 2, 07466 Rosenthal</td></tr>
+      <tr><td>Verkehrswert in €</td><td>1,00</td></tr></table>"""
+    assert parse_zvg_results(html, "th")[0]["price"] is None      # a court's token value, not a price
 
 
 def test_zvg_value_skips_sheet_numbers_and_adds_lots():
@@ -1127,10 +1141,13 @@ def test_bienici_reads_the_search_service(db, fake_http, monkeypatch):
     assert json.loads(html_ad["raw_json"])["dpe"] == "G"
     assert "dpe" not in json.loads(parse_bienici({**BIENICI_AD, "energyClassification": "NS"})["raw_json"])
     session = fake_http(lambda m, url, kw: FakeResponse(json_data={"total": 1, "realEstateAds": [BIENICI_AD]}))
-    assert scrape_bienici(db, max_price=50000) == 4          # houses in 3 price bands, then land
+    assert scrape_bienici(db, max_price=50000) == 7          # houses, then flats, in 3 price bands; then land
     sent = [json.loads(c[2]["params"]["filters"]) for c in session.calls]
     assert [(f["minPrice"], f["maxPrice"]) for f in sent[:3]] == [(0, 25000), (25000, 37500), (37500, 50000)]
-    assert sent[3]["propertyType"] == ["terrain"] and sent[3]["minArea"] == 10000
+    assert [f["propertyType"] for f in sent[3:6]] == [["flat"]] * 3 and "minArea" not in sent[3]
+    assert sent[6]["propertyType"] == ["terrain"] and sent[6]["minArea"] == 10000
+    flat = parse_bienici({**BIENICI_AD, "propertyType": "flat"})
+    assert flat["tipo"] == "appartement" and flat["title"].startswith("Appartement à Huelgoat")
 
 
 ETRE_AD = {
@@ -1880,6 +1897,7 @@ def test_edikte_reads_an_austrian_court_auction():
     assert row["price"] == 80500 and row["area_m2"] == 100 and row["date_end"].startswith("2026-11-09")
     assert "Schätzwert 161,000" in row["description"]
     assert edikt_listing("u/x!OpenDocument", html.replace("Verschiebung - Einfamilienhaus", "Entfall des Termins")) is None
+    assert edikt_listing("u/x!OpenDocument", html.replace("Verschiebung -", "Zuschlag ohne Überbot -")) is None   # sold
 
 
 def test_intrum_gr_reads_a_repossession_and_its_kind():

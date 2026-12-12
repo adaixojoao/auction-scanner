@@ -77,17 +77,20 @@ DEFAULT_SOURCES = frozenset({
     "leiloeiradolena", "viaserumos", "onefix", "leiloport", "maximovalor",
     "leiloversatil", "inlex", "leilon", "leilosil", "cparaiso", "justavenda",
     "camaras",                                                     # PT town halls (pt_municipal.py)
+    "lexleiloes", "leilostar",                                     # PT auction houses (portals.py)
     "bcp", "bpi", "cgd", "santander", "whitestar",                 # PT banks
     "centroleiloes", "imobancos",                                  # PT banks
     "decisoes", "predimed", "caimoveis", "olx",                    # PT portals
     "imovirtual", "custojusto", "casasapo",                        # PT portals
     "boe_public", "placsp", "hacienda",                            # ES public bodies
     "tecnocasa_es", "subastasprocuradores",                        # ES portals
+    "pisosembargados", "urbaniza",                                 # ES repossessed homes, agents
     "spain", "tgss", "eactivos",                                   # ES
     "aliseda", "altamira", "solvia", "servihabitat",               # ES banks
     "pisos", "habitaclia",                                         # ES portals
     "agorastore", "infoencheres", "encheresimmo", "immonot36h",    # FR public bodies, courts, notaries
     "immonot", "arthurimmo", "immoregion", "repimmo",              # FR portals
+    "bienici", "etreproprio", "frenchproperty", "maisonavendre", "h36immo",
     "france", "vench", "notaires",                                 # FR (notaires: viager / nue-propriété)
     "paruvendu", "iadfrance", "citya", "safti", "optimhome", "laforet",  # FR portals
     "netherlands", "veilingnotaris", "vastgoedveiling",            # NL
@@ -100,7 +103,10 @@ DEFAULT_SOURCES = frozenset({
     "finimmo", "wallonie",                                         # BE State and Wallonia, by written offer
     "athome", "wortimmo",                                          # LU
     "kleinanzeigen", "immowelt",                                   # DE
-    "willhaben", "wohnnet",                                        # AT
+    "zvg", "goauktion_de", "bima", "landesimmobilien",             # DE courts, auction houses, federal and state sales
+    "immobiliende", "ohnemakler", "einsaimmo",                     # DE portals
+    "willhaben", "wohnnet", "edikte",                              # AT (edikte: court sales)
+    "greenacres",                                                  # EU portal (FR, PT, ES, IT)
     "troostwijk",                                                  # EU (Troostwijk/BVA real estate)
 })
 

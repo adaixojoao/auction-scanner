@@ -399,7 +399,7 @@ def scrape_encheres_publiques(db, max_price: float = 100000, config: dict | None
 # land from 1 ha, 100 a page, with the text and the map position. Residences
 # de tourisme (leaseback flats sold as "houses") are skipped: not a home.
 BIENICI = "https://www.bienici.com"
-BIENICI_SEARCHES = (("house", None), ("terrain", 10000))
+BIENICI_SEARCHES = (("house", None), ("flat", None), ("terrain", 10000))
 BIENICI_PAGE = 100
 BIENICI_MAX_PAGES = 60
 
@@ -421,7 +421,8 @@ def parse_bienici(ad: dict) -> dict | None:
                       "precision": "street" if blur.get("type") == "exact" else "village"}
     photos = ad.get("photos") or []
     town = ad.get("city")
-    kind = "Terrain" if land else "Maison"
+    flat = ad.get("propertyType") == "flat"
+    kind = "Terrain" if land else "Appartement" if flat else "Maison"
     extra = f" · terrain {ad['landSurfaceArea']:.0f} m²" if ad.get("landSurfaceArea") and not land else ""
     # Agents paste HTML: "travaux sont<br>à prévoir" must read as one phrase.
     text = html.unescape(re.sub(r"<[^>]+>", " ", ad.get("description") or ""))
@@ -429,7 +430,7 @@ def parse_bienici(ad: dict) -> dict | None:
     return make_listing(
         "bienici", ad["id"], "FR", title=f"{kind} à {town}" + (f" ({ad.get('postalCode')})" if ad.get("postalCode") else ""),
         description=((ad.get("title") or "") + " · " + text + extra)[:3000].strip(" ·"),
-        tipo="terrain" if land else "maison",
+        tipo=kind.lower(),
         area_m2=(ad.get("landSurfaceArea") or ad.get("surfaceArea")) if land else ad.get("surfaceArea"),
         price=float(price), min_price=float(price), district=ad.get("departmentCode"), concelho=town,
         url=f"{BIENICI}/annonce/{ad['id']}", image_url=photos[0].get("url") if photos else None,
@@ -439,14 +440,14 @@ def parse_bienici(ad: dict) -> dict | None:
 
 @register("bienici", "FR")
 def scrape_bienici(db, max_price: float = 50000, config: dict | None = None, **_):
-    """bienici — houses and land (1 ha+) from agents across France, with map positions."""
+    """bienici — houses, flats and land (1 ha+) from agents across France, with map positions."""
     session = make_session(timeout=30)
     total = 0
-    # The service stops at 2,400 results a search: houses are asked in price bands.
+    # The service stops at 2,400 results a search: homes are asked in price bands.
     bands = [(0, max_price / 2), (max_price / 2, max_price * 0.75), (max_price * 0.75, max_price)]
     for kind, min_area in BIENICI_SEARCHES:
-        limit = max_price if kind == "house" else land_max_price(config, max_price)
-        for low, high in bands if kind == "house" else [(0, limit)]:
+        limit = land_max_price(config, max_price) if min_area else max_price
+        for low, high in [(0, limit)] if min_area else bands:
             for page in range(BIENICI_MAX_PAGES):
                 filters = {"size": BIENICI_PAGE, "from": page * BIENICI_PAGE, "filterType": "buy",
                            "propertyType": [kind], "minPrice": int(low), "maxPrice": int(high),
