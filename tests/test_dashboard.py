@@ -150,8 +150,8 @@ def test_offer_flow_review_letter_pdf_sent_won(client, db, add, monkeypatch):
     assert client.patch(f"/api/carta-log/{sent['log_id']}", json={"outcome": "won"}).status_code == 200
     offers = client.get("/api/offers").get_json()
     assert offers["sent"] == [] and offers["closed"][0]["offer"]["outcome"] == "won"
-    listing = client.get("/api/listings").get_json()["items"][0]
-    assert listing["offer_outcome"] == "won"
+    listing = client.get("/api/listings?show_hidden=1").get_json()["items"][0]
+    assert listing["offer_outcome"] == "won" and listing["hidden_category"] == "pursuing"
 
 
 def test_shortlisted_listing_joins_offers_even_below_the_candidate_score(client, add):
@@ -269,7 +269,7 @@ def test_spanish_information_request_by_email(client, add, monkeypatch):
     offers = client.get("/api/offers").get_json()
     assert offers["review"] == [] and offers["sent"][0]["offer"]["is_offer"] is False
     assert offers["sent"][0]["offer"]["sent_to"] == "juzgado3@justicia.es"
-    listing = client.get("/api/listings").get_json()["items"][0]
+    listing = client.get("/api/listings?status=shortlisted").get_json()["items"][0]
     assert listing["offer_outcome"] is None and listing["status"] == "shortlisted"   # not an offer
 
     # an answer puts it back under To review, ready for the actual bid
@@ -700,3 +700,24 @@ def test_settings_page_round_trip_keeps_hidden_secrets(client):
     after = client.get("/api/settings").get_json()
     assert after["ai"]["has_anthropic_key"] is False and after["telegram"]["has_token"] is True
     assert "new-bot-token" not in client.get("/api/settings").get_data(as_text=True)
+
+
+def test_listings_leave_what_you_are_pursuing_to_offers(client, db, add):
+    """Owner's rule (2026-12-10): a goal tab shows only what is still to
+    decide. A home with a letter pending, answered or won is hidden as
+    "pursuing"; a cancelled letter puts it back; a shortlist star alone
+    keeps the card; the status filter still finds a pursued home."""
+    for x in ("free", "short", "asked", "done"):
+        add(external_id=x, title="Moradia", tipo="moradia", price=20000)
+    from db import set_listing_status
+    set_listing_status(db, "eleiloes:short", "shortlisted")
+    set_listing_status(db, "eleiloes:asked", "shortlisted")
+    db.execute("INSERT INTO carta_log (listing_id, outcome, created_at) VALUES ('eleiloes:asked', 'answered', '2026-12-01')")
+    db.execute("INSERT INTO carta_log (listing_id, outcome, created_at) VALUES ('eleiloes:done', 'cancelled', '2026-12-01')")
+    db.commit()
+    shown = {it["id"] for it in client.get("/api/listings").get_json()["items"]}
+    assert shown == {"eleiloes:free", "eleiloes:short", "eleiloes:done"}
+    hidden = client.get("/api/listings?show_hidden=1").get_json()["items"]
+    assert {it["id"]: it["hidden_category"] for it in hidden} == {"eleiloes:asked": "pursuing"}
+    picked = {it["id"] for it in client.get("/api/listings?status=shortlisted").get_json()["items"]}
+    assert picked == {"eleiloes:short", "eleiloes:asked"}
