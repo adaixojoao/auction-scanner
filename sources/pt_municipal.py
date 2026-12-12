@@ -45,6 +45,8 @@ TOWNS = (
     ("Moita", "Setúbal", "https://www.cm-moita.pt", "/balcao-virtual/hastas-publicas/{year}"),
     ("Palmela", "Setúbal", "https://www.cm-palmela.pt", "/municipio/camara-municipal/patrimonio-municipal"),
     ("Portimão", "Faro", "https://www.cm-portimao.pt", "/doc-hastas-publicas"),
+    ("Mafra", "Lisboa", "https://www.cm-mafra.pt", "/pages/558"),
+    ("Montijo", "Setúbal", "https://www.mun-montijo.pt", "/municipio/camara-municipal/consulta-publica-e-hasta-publica"),
 )
 MAX_SUBPAGES = 8              # sale pages opened per town
 MAX_DOCS = 2                  # documents read per sale

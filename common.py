@@ -664,10 +664,10 @@ def _iter_areas(text) -> list[tuple[int, float]]:
     # later must not be the only figure found.
     for m in _AREA_UNIT_FIRST_RE.finditer(text):
         try:
-            value = float(m.group(1).replace(".", "").replace(",", "."))
+            value = _area_value(m.group(1), "mq")     # "mq 2.240,00" is 2,240, not 2 (Demanio, 2026-12-12)
         except ValueError:
             continue
-        if value > 0 and not any(abs(prev - m.start(1)) < 5 for prev, _ in found):
+        if value and not any(abs(prev - m.start(1)) < 5 for prev, _ in found):
             found.append((m.start(1), value))
     found.sort()
     return found
@@ -900,7 +900,7 @@ def footprint_figure(text, area: float) -> bool:
 
 
 _AREA_UNIT_FIRST_RE = re.compile(
-    r"\b(?:mq\.?|metri\s+quadri)\s*(\d{1,6}(?:[.,]\d{1,2})?)\b", re.I)
+    r"\b(?:mq\.?|metri\s+quadri)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,6}(?:[.,]\d{1,2})?)\b", re.I)
 
 # "Parcelas de 0,8 a 2,8 ha": the plots for sale, not the development they sit in.
 _PLOT_SPAN = re.compile(

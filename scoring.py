@@ -273,6 +273,10 @@ def is_land_tender(item: dict, full: str) -> bool:
 SEALED_BID_PATTERNS = [
     "carta fechada", "proposta em carta", "propostas em carta",
     "venda por propostas", "sealed bid", "offre cachetée",
+    # French notaries ("vente sous plis"), the Italian State ("offerte segrete"),
+    # Spanish public bodies, Dutch tenders (2026-12-12).
+    "sous pli", "sous plis", "offerta segreta", "offerte segrete", "busta chiusa", "buste chiuse",
+    "sobre cerrado", "sobres cerrados", "gesloten envelop", "gesloten enveloppen",
 ]
 
 FORCED_SOURCES = {
