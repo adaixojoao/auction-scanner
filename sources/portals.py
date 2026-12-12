@@ -1,12 +1,14 @@
-"""Portals and auction lists added in December 2026 (PT, ES, IT, FR, BE).
+"""Portals and auction lists added in December 2026 (PT, ES, IT, FR, BE, DE).
 
-Each one was read live on 2026-12-12 and returned homes within a €50,000 budget,
+Each one was read live in December 2026 and returned homes within a €50,000 budget,
 and each one's robots.txt allows the pages read here. Left out for that reason:
 Capifrance, Orpi, Zimmo, iad Spain, iad Portugal and the 2dehands/Marktplaats search
 service (robots.txt says no to the lists or to their price filter);
 Supercasa, Immobiliare.it, Idealista, Subito, PAP and Ouest-France (they refuse the app).
 Left out as stale: Enti e Tribunali's public-body sales, which date from 2012. Left out
-as no use within budget: Licitor (two sales, both listed elsewhere), Trevi (life annuities).
+as no use within budget: Licitor (two sales, both listed elsewhere), Trevi (life annuities),
+Realo and Immoscoop (Belgian garages), Escogecasa (shows only its latest adverts), Leilo Atrium
+(shares of estates), Italian Houses for Sale (no price on the list), McMakler (nothing so cheap).
 
 A `Site` says which pages to open and how to recognise an advert's link. The card is
 the largest block around that link that belongs to no other advert, so the price of a
@@ -27,18 +29,20 @@ from common import LOG, find_area, make_listing, make_session, parse_price, safe
 from db import upsert_listing
 from sources import ScanCount, register
 from sources._market import _amounts
+from sources.pt_sellers import find_concelho
 
 # An amount under this on a home's card is a fee, a monthly rent or a joke price.
 FLOOR = 1000.0
 HOME_FLOOR = 3000.0      # a "€1,100" flat for sale in Turin is a rent in the wrong section
 _GONE = re.compile(r"\b(?:vendu|vendue|vendido|venduto|verkocht|sous (?:offre|compromis|option)|in optie|"
                    r"reservado|optie|sous promesse)\b", re.I)
-_RENT = re.compile(r"\b(?:arrendar|arrendamento|aluguer|alugar|affitto|a louer|à louer|te huur|alquiler|location)\b", re.I)
-_LAND = re.compile(r"\b(?:terreno|terrain|lote|loteamento|parcelle|grond|bouwgrond|terres?|solar|parcela|pr[ée]|bois)\b", re.I)
+_RENT = re.compile(r"\b(?:arrendar|arrendamento|aluguer|alugar|affitto|a louer|à louer|te huur|alquiler|location(?! ?:))\b", re.I)
+_LAND = re.compile(r"\b(?:terreno|terrain|land|lote|loteamento|parcelle|grond|bouwgrond|terres?|solar|parcela|pr[ée]|bois|grundst[üu]ck|acker|landbouwgrond|perceel|pr[ée]dios? r[úu]sticos?)\b", re.I)
 _STORE = re.compile(r"\b(?:garage|garagem|garagens|box|cantina|cave|posto auto|parking|trastero|arrecada[cç][aã]o|"
-                    r"estacionamento|aparcamiento|garaje|emplacement)\b", re.I)
+                    r"estacionamento|aparcamiento|garaje|emplacement|garagebox|staanplaats|parkeerplaats|"
+                    r"\w*stellplatz|tiefgarage)\b", re.I)
 _SHOP = re.compile(r"\b(?:loja|lojas|escrit[oó]rio|armaz[eé]m|local comercial|negozio|attivit[aà]|magazzino|ufficio|"
-                   r"laboratorio|capannone|commerce|bureaux?|local|nave|oficina|handelspand)\b", re.I)
+                   r"laboratorio|capannone|commerce|bureaux?|local|nave|oficina|handelspand|gewerbe\w*)\b", re.I)
 _FR_MONTHS = ("janv", "f[ée]vr", "mars", "avr", "mai", "juin", "juil", "ao[uû]t", "sept", "oct", "nov", "d[ée]c")
 
 
@@ -59,6 +63,7 @@ class Site:
     skip: str = ""                  # adverts to leave out
     estimate: bool = False          # the amount shown is a valuation, not a price
     pause: float = 0.8
+    pt_towns: bool = False          # find one of the 308 Portuguese municipalities in the title
 
 
 def _kind(title: str) -> str:
@@ -67,7 +72,8 @@ def _kind(title: str) -> str:
              (("terreno", _LAND), ("box, cantina o altro", _STORE), ("immobile commerciale", _SHOP),
               ("casa", re.compile(r"\b(?:apartamento|moradia|casa|piso|appartament\w*|appartement|maison|villa|villetta|"
                                   r"bilocale|trilocale|monolocale|quadrilocale|rustico|studio|huis|woning|immeuble|abitazione|habita[cç][aã]o|"
-                                  r"pr[ée]dio|ferme|pavillon|chalet|duplex|adosado)\b", re.I)))
+                                  r"pr[ée]dio|ferme|pavillon|chalet|duplex|adosado|quintinha|apartment|house|flat|"
+                                  r"\w*wohnung|\w*haus|etw|zimmer)\b", re.I)))
              if (m := pattern.search(title or ""))]
     return min(found)[1] if found else "imovel"
 
@@ -89,6 +95,17 @@ def _card(link, site: Site, rx: re.Pattern, own: str):
             break
         node = parent
     return node
+
+
+def _pt_town(title: str) -> tuple[str | None, str | None]:
+    """The municipality a Portuguese title names, trying the longest names first.
+    What follows "_" is the house's own file number ("_ 192Cartaxo")."""
+    words = re.findall(r"[\w-]+", title.split("_")[0])
+    for size in (5, 4, 3, 2, 1):
+        for i in range(len(words) - size + 1):
+            if words[i][0].isupper() and (hit := find_concelho(" ".join(words[i:i + size])))[0]:
+                return hit
+    return None, None
 
 
 def _sale_date(text: str, today: date) -> str | None:
@@ -123,7 +140,9 @@ def site_listings(html: str, site: Site, today: date | None = None) -> list[dict
         card = _card(link, site, rx, own)
         text = re.sub(r"\s+", " ", card.get_text(" ", strip=True)).strip()
         # "006737 184 000 €": a reference number printed just before the price.
-        bare = re.sub(r"\b0\d{5}\b", " ", text)
+        # "1 / 11 125.000 €": a photo counter. "€17,900": the English way to write it.
+        bare = re.sub(r"\b0\d{5}\b|\b\d+ / \d+\b", " ", text)
+        bare = re.sub(r"€ ?(\d{1,3}),(\d{3})\b(?!,)", r"€ \1.\2", bare)
         if _GONE.search(text) or _RENT.search(text[:160]) or (site.skip and re.search(site.skip, text, re.I)):
             continue
         amounts = [a for a in _amounts(bare) if a >= FLOOR]
@@ -136,6 +155,9 @@ def site_listings(html: str, site: Site, today: date | None = None) -> list[dict
         place = re.search(site.town, url if site.town_in_link else text) if site.town else None
         parts = place.groupdict() if place else {}
         town = re.sub(r"[-+]", " ", parts.get("town") or "").strip(" ,") if site.town_in_link else parts.get("town")
+        if site.pt_towns:               # "Terrenos Rústicos - Santarém (Praia do Ribatejo)", "T2 Alenquer _ 59Sant"
+            town, district = _pt_town(title)
+            parts = {"district": district}
         ends = _sale_date(text, today) if site.auction else None
         if ends and ends < today.isoformat():
             continue
@@ -184,6 +206,8 @@ def _read(db, site: Site, max_price: float, parse) -> ScanCount:
         try:
             resp = session.get(template.replace("{max}", str(int(max_price))))
             resp.raise_for_status()
+            if "charset" not in (resp.headers.get("Content-Type") or "").lower():
+                resp.encoding = "utf-8"      # Leilostar does not say, and the default would garble it
         except Exception as exc:
             if number == 0:
                 raise
@@ -336,6 +360,67 @@ SITES = (
          tuple(f"https://immo.notaire.be/fr/biens-a-vendre?max_price={{max}}&order_by=price:DESC&page={n}" for n in range(1, 5)),
          r"/fr/[^/]+/a-vendre/[^/]+/(\d+)", "Belgian notaries — private and public sales within budget",
          town=r"\b\d{4} (?P<town>[A-ZÀ-Ú][\w'’ -]+?)(?: \d|$| (?=[A-ZÀ-Ú]))"),
+)
+
+# Cities in Germany with many tenants and flats under €50,000.
+_DE_CITIES = ("chemnitz", "zwickau", "plauen", "leipzig", "dresden", "goerlitz", "magdeburg", "dessau-rosslau", "halle",
+              "gera", "altenburg", "erfurt", "cottbus", "gelsenkirchen", "duisburg", "essen", "hagen", "herne",
+              "wuppertal", "bremerhaven", "kassel", "saarbruecken", "kaiserslautern", "pirmasens")
+_FR_DEPARTMENTS = ("aisne-02", "nievre-58", "orne-61", "cher-18", "indre-36", "allier-03", "creuse-23", "haute-vienne-87",
+                   "vosges-88", "meuse-55", "haute-marne-52", "ardennes-08", "loire-42", "saone-et-loire-71", "aube-10",
+                   "moselle-57", "pas-de-calais-62", "nord-59", "somme-80", "charente-16")
+_ES_REPOSSESSED = ("jaen", "cordoba", "almeria", "granada", "sevilla", "malaga", "cadiz", "huelva", "murcia", "alicante",
+                   "valencia", "castellon", "tarragona", "zaragoza", "toledo", "ciudad-real", "albacete", "badajoz",
+                   "leon", "valladolid", "asturias", "a-coruna", "pontevedra")
+
+SITES += (
+    Site("immobiliende", "DE", "https://www.immobilien.de",
+         tuple(f"https://www.immobilien.de/kaufen/wohnung/{city}/?preis_bis={{max}}" for city in _DE_CITIES),
+         r"/expose/(\d+)", "immobilien.de — flats within budget in 24 German cities", size=r"Fläche (\d+(?:,\d+)?) m²",
+         title=r"^(?:\d+ / \d+ )?(.+?) \d[\d.]* € Kaufpreis", town=r"\b\d{5} (?P<town>[A-ZÄÖÜ][^\d€,]{2,40}?)(?:,| Fläche)"),
+    Site("ohnemakler", "DE", "https://www.ohne-makler.net",
+         tuple(f"https://www.ohne-makler.net/immobilien/{kind}-kaufen/?price_max={{max}}" for kind in ("wohnung", "haus")),
+         r"/immobilie/(?!list)(\w+)/", "ohne-makler.net — German homes sold by their owners, no agent's fee",
+         size=r"(\d+(?:\.\d{3})*(?:,\d+)?)m²(?: [\d.,]+m²)?(?: [A-H]\+?)? Monatsrate", title=r"€ (.+?) \d{5} ",
+         town=r"\b\d{5} (?P<town>[A-ZÄÖÜ][^\d€(]{2,40}?) (?=\(|\d)"),
+    Site("h36immo", "FR", "https://www.36heures.immo",
+         ("https://www.36heures.immo/fr/annonces/ventes-interactives-immobilieres-en-ligne.html",)
+         + tuple(f"https://www.36heures.immo/fr/annonces/ventes-interactives-immobilieres-en-ligne-p-{n}.html" for n in range(2, 25)),
+         r"/fr/annonce/(\w{26})/", "36 Heures iMMO — notaries' and agents' online offers, first offer shown",
+         title=r"· (.+? \d+ m²)", town=r"(?:Notaire|immobilier) (?P<town>[A-ZÀ-Ú][\w'’ -]+?) \((?P<district>\d\d)\d{3}\) ·"),
+    Site("frenchproperty", "FR", "https://www.french-property.com",
+         tuple(f"https://www.french-property.com/properties-for-sale?maximum_price={{max}}&start_page={n}" for n in range(1, 11)),
+         r"/sale-property/([\w-]+)", "French-Property.com — agents' homes within budget, in English",
+         title=r"Location: [^€]*? \d{5} (.{4,70}? (?:for sale|to renovate)?)\s*in\b", town=r"Location: (?P<town>[A-ZÀ-Ú][\w'’ -]+?), (?P<district>\d\d)\d{3}"),
+    Site("maisonavendre", "FR", "https://www.maison-a-vendre.com",
+         tuple(f"https://www.maison-a-vendre.com/achat-maison-ancienne/{place}" for place in _FR_DEPARTMENTS),
+         r"/achat-maison-ancienne/[^/]+/[^/]+/(\d+)", "Maison à vendre — houses in 20 cheap departments",
+         size=r"(\d+) m² [A-ZÀ-Ú]", title=r"\d m² .{2,40}? MAISON (.{10,140})",
+         town=r"-ancienne/[^/]+-(?P<district>\d\d)/(?P<town>[a-z-]+)-\d{5}/", town_in_link=True),
+    Site("pisosembargados", "ES", "https://www.pisosembargados.com",
+         tuple(f"https://www.pisosembargados.com/comprar-{kind}-embargad{end}/{place}"
+               for place in _ES_REPOSSESSED for kind, end in (("piso", "o"), ("casa", "a"))),
+         r"/comprar-(?:piso|casa)-embargad[oa]/[^/]+/[^/]+/[^/]*?_(\d+)$", "Pisos Embargados — banks' repossessed homes, 23 provinces",
+         title=r"((?:Piso|Casa|[ÁA]tico|D[úu]plex|Chalet|Adosado|Estudio) en [^€]+?) \d", size=r"(\d+) m2 \(",
+         town=r"embargad[oa]/(?P<district>[^/]+)/(?P<town>[^/]+)/", town_in_link=True),
+    Site("lexleiloes", "PT", "https://lexleiloes.com",
+         ("https://lexleiloes.com/vendas-em-curso/vendas-judiciais-de-imoveis/", "https://lexleiloes.com/vendas-em-curso/vendas-de-imoveis-2/"),
+         r"/vendas-em-curso/vendas-[a-z0-9-]+/([a-z0-9_-]+)/$", "Lex Leilões — court and private sales of property", auction=True,
+         title=r"^(.+?) \d[\d.]*€", pt_towns=True),
+    Site("leilostar", "PT", "https://www.leilostar.pt", ("https://www.leilostar.pt/index.php?page=bem_list",),
+         r"page=bem_detail&event_id=\d+&id=(\d+)", "Leilostar — insolvency sales, minimum bid shown", auction=True, keep_query=True,
+         title=r"€ (.+?) (?:REF|Melhor|Efetue|até)", pt_towns=True),
+    Site("einsaimmo", "DE", "https://www.1a-immobilienmarkt.de",
+         tuple(f"https://www.1a-immobilienmarkt.de/suchen/{city}/wohnung-kaufen.html?seite={n}"
+               for city in ("chemnitz", "zwickau", "plauen", "leipzig", "magdeburg", "gera", "gelsenkirchen", "duisburg", "essen", "hagen")
+               for n in (1, 2, 3)),
+         r"/expose/(\d+)\.html", "1a-Immobilienmarkt — flats in 10 German cities", size=r"(\d+(?:,\d+)?) m² Wohnfl",
+         title=r"^(.+?) \d+(?:,\d+)? m² Wohnfl", town=r"\b\d{5} (?P<town>[A-ZÄÖÜ][^\d€/]{2,40}?)(?: /| \d| Typ|$)"),
+    Site("urbaniza", "ES", "https://www.urbaniza.com",
+         tuple(f"https://www.urbaniza.com/comprar/viviendas/{place}/" for place in _ES_REPOSSESSED),
+         r"/inmueble/[^/]+/([^/]+/\d+)$", "Urbaniza — agents' and banks' homes, 23 provinces",
+         title=r"^(?:Producto Bancario )?(\w[\w ]* en (?P<where>[^€\d]+?)) (?P=where) \d", size=r"€ (\d+(?:\.\d+)?) m²",
+         town=r" en (?P<town>[^€\d]+?) (?P=town) \d"),
 )
 
 

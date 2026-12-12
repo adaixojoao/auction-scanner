@@ -68,6 +68,37 @@ def zvg_value(text: str) -> float | None:
     return parse_price(s)
 
 
+# "Wohnhaus : Hauptstraße 7, 07466 Rosenthal, OT Blintendorf": kind : street, postcode town
+_ZVG_TOWN = re.compile(r"\b\d{5}\s+([A-ZÄÖÜ][^,:;\d]{1,40})")
+_ZVG_KINDS = (("terreno", r"grundstück|acker|wald|grünland|landwirtschaft|forst|bauplatz|gartenland"),
+              ("box, cantina o altro", r"stellplatz|garage|tiefgarage"),
+              ("immobile commerciale", r"gewerbe|laden|büro|praxis|halle\b|hotel|gastst"),
+              ("apartamento", r"wohnung|teileigentum.*wohn"), ("casa", r"haus\b|haushälfte|häuser|hof\b|villa|bungalow"))
+
+
+_DE_MONTHS = ("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember")
+
+
+def zvg_date(termin: str) -> str | None:
+    """"Freitag, 18. Dezember 2026, 09:00 Uhr" (what the portal writes) or 18.12.2026."""
+    m = re.search(r"(\d{1,2})\.\s*(" + "|".join(_DE_MONTHS) + r")\s+(\d{4})", termin or "", re.I)
+    if not m:
+        return parse_date_dmy(termin)
+    return parse_date_dmy(f"{int(m[1]):02d}.{_DE_MONTHS.index(m[2].lower()) + 1:02d}.{m[3]}")
+
+
+def zvg_place(lage: str) -> tuple[str | None, str]:
+    """(town, kind) of an "Objekt/Lage" cell. A home named first wins over the
+    land it stands on ("Einfamilienhaus, Grundstück")."""
+    town = _ZVG_TOWN.search(lage or "")
+    said = (lage or "").split(":")[0].lower()
+    found = [(m.start(), kind) for kind, words in _ZVG_KINDS if (m := re.search(words, said))]
+    homes = [f for f in found if f[1] in ("apartamento", "casa")]
+    # "mit … bebautes Grundstück" is the building on it.
+    kind = min(homes or found)[1] if found else "imovel"
+    return (town[1].strip() if town else None), kind
+
+
 def parse_zvg_results(html: str, land: str) -> list[dict]:
     """One sale per showZvg link. Rows for a sale follow its Aktenzeichen row
     in the results table until the next Detailansicht link."""
@@ -99,16 +130,21 @@ def parse_zvg_results(html: str, land: str) -> list[dict]:
                   or rows.get("Termin der Versteigerung") or "")
         ag = rows.get("Amtsgericht") or ""
         title = (lage or az or f"ZVG {zid}")[:200]
+        town, kind = zvg_place(lage)
+        value = zvg_value(vw)
         if lage and az:
             title = f"{lage} — {az}"[:200]
         out.append({
             "eid": zid,
             "title": title,
             "description": f"Aktenzeichen: {az}. {ag}. {lage}. Verkehrswert: {vw}".strip(),
-            "price": zvg_value(vw),
+            # "1,00 €" is what a court writes for a ruin or a plot worth nothing.
+            "price": value if value and value >= 100 else None,
+            "town": town,
+            "tipo": kind,
             "district": (ag or land).strip()[:60] or None,
             "url": safe_url(href, ZVG_BASE),
-            "date_end": parse_date_dmy(termin),
+            "date_end": zvg_date(termin),
             "land": land,
         })
     return out
@@ -148,7 +184,8 @@ def scrape_zvg(db, max_price: float = 50000, **_):
             upsert_listing(db, make_listing(
                 "zvg", row["eid"], "DE",
                 title=row["title"], description=row["description"],
-                tipo="imovel", price=row["price"], district=row["district"],
+                tipo=row["tipo"], area_m2=find_area(row["title"]), price=row["price"], district=row["district"],
+                concelho=row["town"],
                 url=row["url"], date_end=row["date_end"],
                 raw_json={"land_abk": land},
             ))
