@@ -1,4 +1,5 @@
-"""Italy: astegiudiziarie.it, PVP Giustizia, Gobid Real, Astalegale, Fallco Aste."""
+"""Italy: astegiudiziarie.it, PVP Giustizia, Gobid Real, Astalegale, Fallco Aste,
+notaries, the Demanio, the railways."""
 from __future__ import annotations
 
 import re
@@ -391,6 +392,200 @@ def scrape_ran(db, max_price: float = 50000, **_):
         resp = nxt
         time.sleep(0.3)
     return total
+
+
+# ─── Ferservizi: the railways' own flats, land and stations ───────────
+# The FS group sells by rounds of "invito ad offrire" (a dated tender); what
+# finds no buyer stays on the portal as "vendita post gara", open to offers with
+# no date. The portal is a JavaScript page over a small JSON API: one index with
+# every advert's price and kind, then one call per advert.
+FERSERVIZI = "https://awfp.ferservizi.it/PortaleVendite"
+FERSERVIZI_KINDS = {"RESIDENZIALI": "casa", "TERRENO": "terreno", "COMPLESSI_IMMOBILIARI": "edificio",
+                    "COMMERCIALE_INDUSTRIALE": "immobile commerciale"}
+_FS_STORE = re.compile(r"^\W*(?:locale\s+)?(?:cantina|box|posto auto|garage|deposito|magazzino|soffitta)\b", re.I)
+
+
+def ferservizi_listing(ad: dict) -> dict | None:
+    """One advert of the railways' portal, or None when it is not open to offers."""
+    state = (ad.get("statoVendita") or "").upper()
+    if ad.get("tipoAnnuncio") != "VENDITA" or state not in ("VENDITA IN GARA", "VENDITA POST GARA"):
+        return None      # rentals, and "in attesa di esito": offers closed, result not out
+    home = ad.get("immobile") or {}
+    text = re.sub(r"\s+", " ", home.get("descrizione") or "").strip()
+    kind = FERSERVIZI_KINDS.get(ad.get("tipologiaComplessiImmobiliari"), "box, cantina o altro")
+    if _FS_STORE.match(text):      # cellars are filed under "residenziali"
+        kind = "box, cantina o altro"
+    tender = state == "VENDITA IN GARA"
+    end = re.match(r"(\d{4})(\d{2})(\d{2})", str(ad.get("scadenzaGara") or "")) if tender else None
+    town, street = (ad.get("comune") or "").strip(), (home.get("indirizzo") or "").strip()
+    how = ("Invito ad offrire del Gruppo Ferrovie dello Stato (offerta scritta entro la scadenza)" if tender else
+           "Vendita post gara del Gruppo Ferrovie dello Stato: nessuna offerta in gara, si tratta con Ferservizi")
+    photo = (ad.get("imgAnteprima") or [None])[0]
+    return make_listing(
+        "ferservizi", ad["id"], "IT", title=f"{kind.capitalize()} — {town}" + (f", {street}" if street else ""),
+        description=" · ".join(x for x in (text[:3000], how) if x), tipo=kind,
+        area_m2=_area(text) or ad.get("mq"), price=ad.get("prezzoBase"), min_price=ad.get("prezzoBase") if tender else None,
+        concelho=town or None, district=ad.get("provincia"),
+        date_end=f"{end[1]}-{end[2]}-{end[3]}" if end else None,
+        url=f"{FERSERVIZI}/#/annuncio?id={ad['id']}",
+        image_url=f"{FERSERVIZI}/gallery/foto?id={photo}" if photo else None,
+        raw_json={"address": street, "code": ad.get("codice"), "sale_state": state.lower()},
+    )
+
+
+@register("ferservizi", "IT", description="Ferservizi — flats, land and buildings sold by the Italian railways, by written offer")
+def scrape_ferservizi(db, max_price: float = 50000, **_):
+    session = make_session(timeout=40)
+    resp = session.get(f"{FERSERVIZI}/ajax/annunci/getChiaviRicerca")
+    resp.raise_for_status()
+    total = 0
+    failed = False
+    for key in resp.json().get("data") or []:
+        if not key.get("isVendite") or not 0 < (key.get("prezzo") or 0) <= max_price:
+            continue
+        try:
+            one = session.get(f"{FERSERVIZI}/ajax/annunci/getAnnuncio", params={"id": key["id"]})
+            one.raise_for_status()
+            row = ferservizi_listing(one.json().get("annuncio") or {})
+        except Exception as e:  # noqa: BLE001 — one advert failing is not the portal failing
+            LOG.info(f"ferservizi {key.get('id')}: {type(e).__name__}")
+            failed = True
+            continue
+        if row:
+            upsert_listing(db, row)
+            total += 1
+        time.sleep(0.2)
+    db.commit()
+    return ScanCount(total, "partial" if failed else "full", 1)
+
+
+# ─── Agenzia del Demanio: the State's own property, by secret offer ───
+# The Demanio's showcase holds the notices ("bandi"), newest first, each with
+# its lots. Offers are secret and at or above the base price. The site keeps the
+# search in the session, so notices are paged one after the other with one
+# session, and the pages of one notice's lots are read before the next.
+DEMANIO = "https://venditaimmobili.agenziademanio.it/AsteDemanio/sito.php"
+DEMANIO_DAYS = 240           # an older notice has closed
+DEMANIO_MAX_PAGES = 12
+
+
+def _it_date(text: str | None) -> str | None:
+    """ "12/02/2027 ore 12:00" → "2027-02-12T12:00:00"."""
+    m = re.search(r"(\d{2})/(\d{2})/(\d{4})(?:\D{1,8}(\d{1,2}):(\d{2}))?", text or "")
+    return f"{m[3]}-{m[2]}-{m[1]}" + (f"T{int(m[4]):02d}:{m[5]}:00" if m[4] else "") if m else None
+
+
+def demanio_notices(html: str) -> list[tuple[str, str]]:
+    """(notice id, publication date) for each sale notice on a page."""
+    out = []
+    for link in BeautifulSoup(html, "html.parser").select('#main a[href*="lotti?"][href*="id-bando="]'):
+        nid = re.search(r"id-bando=(\d+)", link["href"])
+        card, day = link, None
+        while card is not None and not day:
+            card = card.parent
+            if card is None or card.get("id") == "main":
+                break
+            day = _it_date(card.get_text(" ", strip=True))
+        if nid and nid[1] not in [n for n, _ in out]:
+            out.append((nid[1], (day or "")[:10]))
+    return out
+
+
+def demanio_listing(lot_id: str, html: str) -> dict | None:
+    """One lot's page as a listing, or None when it is let, sold or has no deadline."""
+    soup = BeautifulSoup(html, "html.parser")
+    facts = {}
+    for row in soup.select("#main table tr"):
+        head, value = row.select_one("th"), row.select_one("td")
+        if head and value:
+            facts.setdefault(head.get_text(" ", strip=True).rstrip(": "), value.get_text(" ", strip=True))
+    place = {li.get_text(" ", strip=True).split(":", 1)[0]: li.strong.get_text(" ", strip=True)
+             for li in soup.select("#main li.list-group-item") if li.strong}
+    end = _it_date(facts.get("Scadenza Offerte"))
+    if not end or facts.get("Prezzo di Aggiudicazione"):
+        return None
+    heading = soup.find(["h2", "h3"], string=re.compile(r"^\s*Descrizione\s*$"))
+    body = heading.find_next("p") if heading else None
+    text = re.sub(r"\s+", " ", body.get_text(" ", strip=True)) if body else ""
+    town, kind = (place.get("Comune") or "").title(), facts.get("Tipologia") or ""
+    size = facts.get("Superficie Lorda") or ""
+    figures = [float(n.replace(".", "").replace(",", ".")) for n in
+               re.findall(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?", size)]
+    land, use = kind.lower() == "area", (facts.get("Destinazione") or "").lower()
+    stored = re.match(r"\W*(?:box|autorimessa|garage|posto auto|cantina)\b", text, re.I)
+    if land:
+        area = figures[0] if len(figures) == 1 else find_area(text)
+    else:
+        # "70 mq appartamento - 16 mq cantina": the flat. One figure over 1,000 m² is the
+        # plot with the house on it (Lama Mocogno, 2,198 m²), so it is no floor area.
+        flat = re.search(r"(\d+(?:,\d+)?)\s*(?:mq|m²)?\s*appartament", size, re.I)
+        area = (float(flat[1].replace(",", ".")) if flat else
+                figures[0] if len(figures) == 1 and figures[0] <= 1000 else _area(text))
+        if area and area > 1000:
+            area = None
+        if len(figures) == 1 and figures[0] > 1000:
+            facts["Terreno e fabbricato"] = facts.pop("Superficie Lorda")
+    sort = ("terreno" if land else "box, cantina o altro" if stored else
+            "casa" if use == "residenziale" and not re.search(r"\bA/10\b", text) else "edificio" if use == "mista"
+            else "immobile commerciale")
+    extra = [f"{k}: {facts[k]}" for k in ("Destinazione", "Superficie Lorda", "Terreno e fabbricato", "Stato Manutentivo", "Stato Occupazionale")
+             if facts.get(k)]
+    street = (place.get("Via") or "").strip("* ")
+    photo = soup.select_one("#main .carousel-inner img[src]")
+    price = parse_price(facts.get("Prezzo Base"))
+    return make_listing(
+        "demanio", lot_id, "IT", title=f"{sort.capitalize()} dello Stato — {town}" + (f", {street.title()}" if street else ""),
+        description=" · ".join([x for x in (text[:3000], *extra) if x]
+                               + ["Agenzia del Demanio, offerte segrete pari o superiori al prezzo base"]),
+        tipo=sort, area_m2=area,
+        price=price, min_price=price, concelho=town or None, district=(place.get("Provincia") or "").title() or None,
+        date_end=end, url=f"{DEMANIO}/immobile?id-immobile={lot_id}",
+        image_url=photo["src"] if photo else None, base_url="https://venditaimmobili.agenziademanio.it",
+        raw_json={"address": street, "lot": facts.get("Lotto"), "notice": facts.get("Bando"),
+                  "deposit": facts.get("Cauzione"), "opening": _it_date(facts.get("Esame Offerte"))},
+    )
+
+
+@register("demanio", "IT", description="Agenzia del Demanio — homes, buildings and land sold by the Italian State, by secret offer")
+def scrape_demanio(db, max_price: float = 50000, **_):
+    session = make_session(timeout=40)
+    since = (datetime.now() - timedelta(days=DEMANIO_DAYS)).strftime("%Y-%m-%d")
+    notices, pages = [], 0
+    for page in range(1, DEMANIO_MAX_PAGES + 1):
+        resp = session.get(f"{DEMANIO}/bandi", params={"b_np": "", "id-progetto": "", "b_tipo": "V"} if page == 1
+                           else {"b_np": page})
+        resp.raise_for_status()
+        pages += 1
+        found = [n for n in demanio_notices(resp.text) if n[0] not in [x[0] for x in notices]]
+        notices += [n for n in found if n[1] >= since]
+        if not found or all(n[1] < since for n in found):
+            break
+    total, seen = 0, set()
+    today = datetime.now().strftime("%Y-%m-%d")
+    for notice, _day in notices:
+        for page in range(1, 40):
+            resp = session.get(f"{DEMANIO}/lotti", params={"l_np": "" if page == 1 else page, "id-bando": notice})
+            resp.raise_for_status()
+            lots = [m for m in dict.fromkeys(re.findall(r"immobile\?id-immobile=(\d+)", resp.text)) if m not in seen]
+            if not lots:
+                break
+            seen.update(lots)
+            closed = False
+            for lot in lots:
+                one = session.get(f"{DEMANIO}/immobile", params={"id-immobile": lot})
+                one.raise_for_status()
+                row = demanio_listing(lot, one.text)
+                if row and row["date_end"][:10] < today:
+                    closed = True      # one deadline per notice: the rest has closed too
+                    break
+                if row and (row["price"] or 0) <= max_price:
+                    upsert_listing(db, row)
+                    total += 1
+                time.sleep(0.2)
+            db.commit()
+            if closed:
+                break
+    return ScanCount(total, "full", pages)
 
 
 # ─── Case a 1 euro: towns selling old houses for €1 ───────────────────

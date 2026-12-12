@@ -740,12 +740,13 @@ summary.
 
 | Country | Sources |
 |---|---|
-| PT | e-leilões, Citius, leilosoc, BCP, Whitestar, CGD, Santander, BPI, Imobancos, Centro de Leilões, Bid Leiloeira · insolvency sellers: Solventium, VAMGO, VLeilões, Domus Legis, Exclusivagora, Leiloeira do Lena, Via Serumos, Onefix, Leiloport, Maximovalor, Leiloversátil, INLEX, LeilOn, Leilosil, C. Paraíso, Justavenda · town halls selling by sealed bid: Figueira da Foz, Leiria, Coimbra, Aveiro, Ílhavo, Vila Nova de Gaia, Viseu, Barreiro, Moita, Palmela, Portimão · *idealista (Selenium, on request)* · Portal das Finanças (with your account: Settings → Accounts) · not scanned: Novo Banco (portal closed), Segurança Social property (IGFSS: its list was empty in Dec 2026) |
-| ES | BOE subastas (includes AEAT tax auctions), Servihabitat (cheapest 20 per province), Haya · not scanned: Sareb (bot wall); SubastasActivas (aggregator, largely the same as BOE; on request) |
-| FR | licitor, Enchères Publiques |
-| IT | astegiudiziarie, PVP Giustizia (search API), Astalegale (search API) · not scanned: Gobid Real (bot wall) |
+| PT | e-leilões, Citius, leilosoc, BCP, Whitestar, CGD, Santander, BPI, Imobancos, Centro de Leilões, Bid Leiloeira · insolvency sellers: Solventium, VAMGO, VLeilões, Domus Legis, Exclusivagora, Leiloeira do Lena, Via Serumos, Onefix, Leiloport, Maximovalor, Leiloversátil, INLEX, LeilOn, Leilosil, C. Paraíso, Justavenda · town halls selling by sealed bid: Figueira da Foz, Leiria, Coimbra, Aveiro, Ílhavo, Vila Nova de Gaia, Viseu, Barreiro, Moita, Palmela, Portimão, Mafra, Montijo · portals: Imovirtual, Custo Justo, Casa Sapo, OLX, Decisões e Soluções, Predimed, Crédito Agrícola (the bank) · *idealista (Selenium, on request)* · Portal das Finanças (with your account: Settings → Accounts) · not scanned: Novo Banco (portal closed), Segurança Social property (IGFSS: its list was empty in Dec 2026) |
+| ES | BOE subastas (includes AEAT tax auctions), Servihabitat (cheapest 20 per province), Haya · public bodies: the State (Hacienda), BOE notices, the public tenders platform · portals: Tecnocasa, Subastas Procuradores · not scanned: Sareb (bot wall); SubastasActivas (aggregator, largely the same as BOE; on request) |
+| FR | Licitor, Enchères Publiques, Info-Enchères, Enchères Immobilières · public bodies: Agorastore · notaries: Immonot, and its 36h online offers · portals: Arthurimmo, Immoregion, Repimmo · not scanned: Capifrance, Orpi (their robots.txt says no) |
+| IT | astegiudiziarie, PVP Giustizia (search API), Astalegale (search API) · sealed or written offer: Agenzia del Demanio (the State), Ferservizi (the railways), Rete Aste Notarili · portals: Tecnocasa, Tecnorete, Gabetti, Quimmo · not scanned: ATER Verona (its homes are for first-home buyers only) · not scanned: Gobid Real (bot wall) |
 | DE | zvg-portal · not scanned: justiz-auktion (no property left); zwangsversteigerung.de (blocks scrapers; same lots as zvg-portal) |
 | NL | openbareverkoop (each lot's page: size, year, use, date), veilingnotaris + vastgoedveiling (one platform, read as one; also its German lots) · not scanned: veilingbiljet (the same lots as openbareverkoop) |
+| BE | Immoweb, Immovlan, ERA, the notaries · written offer: Finimmoweb (the State), SPW Finances (Wallonia) · not scanned: Zimmo (robots.txt says no to its filtered search) |
 | HR · PL | e-oglasna, FINA · komornik · not scanned (bot wall or broken certificate): biddit (BE), eauction (GR), ANAF (RO), DLS (CY) |
 | EU | *CourtBid via Apify (needs `apify_token` in config.json, on request)* |
 

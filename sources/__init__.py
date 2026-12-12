@@ -63,7 +63,7 @@ class SourceUnavailable(RuntimeError):
 REGISTRY: dict[str, Source] = {}
 
 _MODULES = ("pt", "pt_sellers", "pt_municipal", "es", "fr", "it", "nl", "hr", "de", "gr", "be", "ro", "pl", "cy", "bg", "sk", "lv", "lt", "eu",
-            "at", "lu", "ie", "ee", "fi", "gb")
+            "at", "lu", "ie", "ee", "fi", "gb", "portals")
 _loaded = False
 
 # What an ordinary scan reads: forced sales (court, tax, social security,
@@ -79,16 +79,25 @@ DEFAULT_SOURCES = frozenset({
     "camaras",                                                     # PT town halls (pt_municipal.py)
     "bcp", "bpi", "cgd", "santander", "whitestar",                 # PT banks
     "centroleiloes", "imobancos",                                  # PT banks
+    "decisoes", "predimed", "caimoveis", "olx",                    # PT portals
     "imovirtual", "custojusto", "casasapo",                        # PT portals
+    "boe_public", "placsp", "hacienda",                            # ES public bodies
+    "tecnocasa_es", "subastasprocuradores",                        # ES portals
     "spain", "tgss", "eactivos",                                   # ES
     "aliseda", "altamira", "solvia", "servihabitat",               # ES banks
     "pisos", "habitaclia",                                         # ES portals
+    "agorastore", "infoencheres", "encheresimmo", "immonot36h",    # FR public bodies, courts, notaries
+    "immonot", "arthurimmo", "immoregion", "repimmo",              # FR portals
     "france", "vench", "notaires",                                 # FR (notaires: viager / nue-propriété)
     "paruvendu", "iadfrance", "citya", "safti", "optimhome", "laforet",  # FR portals
     "netherlands", "veilingnotaris", "vastgoedveiling",            # NL
     "remaxnl",                                                     # NL portal
     "pvp_giustizia", "fallcoaste", "italy", "astalegale",          # IT
+    "ran", "tecnocasa_it", "tecnorete_it", "gabetti", "quimmo",    # IT notaries' public-body sales, portals
+    "demanio", "ferservizi",                                       # IT State and railways, by written offer
     "era", "immovlan", "immoweb",                                  # BE agencies
+    "notairebe",                                                   # BE portal
+    "finimmo", "wallonie",                                         # BE State and Wallonia, by written offer
     "athome", "wortimmo",                                          # LU
     "kleinanzeigen", "immowelt",                                   # DE
     "willhaben", "wohnnet",                                        # AT
